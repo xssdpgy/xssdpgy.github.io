@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="Python 做规则引擎：从选型、实现到撞上 GIL 一次真实的技术选型复盘：为什么一开始用 Python + CEL 写决策引擎，几轮压测后性能卡在哪里，以及为什么最后决定换 Java。  背景我们要做一个通用的规则决策引擎：业务把「对象 + 规则」丢进来，引擎逐条判定，返回命中 &#x2F; 未命中 &#x2F; 不适用三种结论，并给出可解释的依据。 它有几个硬约束：">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Python 做规则引擎：从选型、实现到撞上 GIL">
+<meta property="og:url" content="https://xssdpgy.github.io/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="Python 做规则引擎：从选型、实现到撞上 GIL 一次真实的技术选型复盘：为什么一开始用 Python + CEL 写决策引擎，几轮压测后性能卡在哪里，以及为什么最后决定换 Java。  背景我们要做一个通用的规则决策引擎：业务把「对象 + 规则」丢进来，引擎逐条判定，返回命中 &#x2F; 未命中 &#x2F; 不适用三种结论，并给出可解释的依据。 它有几个硬约束：">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/Python%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E-%E5%8D%95%E8%AF%B7%E6%B1%82%E8%80%97%E6%97%B6%E9%9A%8F%E5%AE%9E%E4%BE%8B%E6%95%B0%E5%A2%9E%E9%95%BF.png">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/Python%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E-%E5%B9%B6%E5%8F%91%E5%90%9E%E5%90%90%E4%B8%8EP95.png">
+<meta property="article:published_time" content="2026-12-09T14:45:29.000Z">
+<meta property="article:modified_time" content="2026-12-09T14:45:29.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="规则引擎">
+<meta property="article:tag" content="Python">
+<meta property="article:tag" content="GIL">
+<meta property="article:tag" content="踩坑">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/Python%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E-%E5%8D%95%E8%AF%B7%E6%B1%82%E8%80%97%E6%97%B6%E9%9A%8F%E5%AE%9E%E4%BE%8B%E6%95%B0%E5%A2%9E%E9%95%BF.png">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Python 做规则引擎：从选型、实现到撞上 GIL | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Python 做规则引擎：从选型、实现到撞上 GIL
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-09 22:45:29" itemprop="dateCreated datePublished" datetime="2026-12-09T22:45:29+08:00">2026-12-09</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%8A%80%E6%9C%AF/" itemprop="url" rel="index"><span itemprop="name">技术</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.9k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h1 id="Python-做规则引擎：从选型、实现到撞上-GIL"><a href="#Python-做规则引擎：从选型、实现到撞上-GIL" class="headerlink" title="Python 做规则引擎：从选型、实现到撞上 GIL"></a>Python 做规则引擎：从选型、实现到撞上 GIL</h1><blockquote>
+<p>一次真实的技术选型复盘：为什么一开始用 Python + CEL 写决策引擎，几轮压测后性能卡在哪里，以及为什么最后决定换 Java。</p>
+</blockquote>
+<h2 id="背景"><a href="#背景" class="headerlink" title="背景"></a>背景</h2><p>我们要做一个通用的规则决策引擎：业务把「对象 + 规则」丢进来，引擎逐条判定，返回命中 &#x2F; 未命中 &#x2F; 不适用三种结论，并给出可解释的依据。</p>
+<p>它有几个硬约束：</p>
+<ul>
+<li><strong>每条判定必须可解释</strong>：不能只是一个布尔值，要能说清”为什么”。</li>
+<li><strong>表达式来自业务配置</strong>：不能把任意代码直接执行，必须有沙箱和类型约束。</li>
+<li><strong>上游是本体（Ontology）服务</strong>：对象属性、对象间关系都存放在本体里，由另一个服务提供。</li>
+</ul>
+<p>这篇文章记录三件事：选型时的架构取舍、引擎怎么实现的、以及几轮压测和优化之后，我们撞上的那堵墙——GIL。</p>
+<hr>
+<h2 id="一、选型：为什么是-Python-CEL"><a href="#一、选型：为什么是-Python-CEL" class="headerlink" title="一、选型：为什么是 Python + CEL"></a>一、选型：为什么是 Python + CEL</h2><h3 id="1-1-语言选型的现实约束"><a href="#1-1-语言选型的现实约束" class="headerlink" title="1.1 语言选型的现实约束"></a>1.1 语言选型的现实约束</h3><p>单看”规则引擎”这个名字，最直接的选择是 Java：Drools、Aviator、QLExpress、MVEL 生态成熟，JVM 的 JIT 对密集计算也友好。</p>
+<p>但我们最终先用了 <strong>Python</strong>，原因不在技术理想，而在现实约束：</p>
+<ul>
+<li><strong>上下游都是 Python</strong>。本体服务、负责跨网调用的 BFF、以及后续要整合的数据服务，技术栈都是 Python。引擎用 Python，可以直接复用同一套客户端、配置、部署和可观测体系，联调成本最低。</li>
+<li><strong>语言一致性能显著降低团队心智负担</strong>。规则解析、三值逻辑、证据拼装这些领域逻辑，用和上下游同一种语言写，review、排查、迭代都更快。</li>
+<li><strong>规则引擎在这套系统里不是独立产品，而是一个内嵌组件</strong>。它需要和本体服务、业务服务深度整合，而不是作为一个独立进程被调用。语言一致，整合最省事。</li>
+</ul>
+<p>这是一个典型的「工程约束优先于理论最优」的选择。当时我们清楚地知道它在纯计算场景下不是第一梯队，但判断它的收益（整合成本、开发速度）足以覆盖风险。</p>
+<p>现在回头看：<strong>这个判断在功能上是对的，在性能上不够充分</strong>——这是后话。</p>
+<h3 id="1-2-为什么判定内核选-CEL"><a href="#1-2-为什么判定内核选-CEL" class="headerlink" title="1.2 为什么判定内核选 CEL"></a>1.2 为什么判定内核选 CEL</h3><p>语言定了 Python，表达式求值还有一层选型：用 Python 的 <code>eval</code>、用某个 Python 表达式库，还是引入 CEL。</p>
+<p>我们选了 <strong>CEL（Common Expression Language）</strong>，并通过 <code>celpy</code> 在 Python 里执行。理由是它天然满足前面三个硬约束：</p>
+<ul>
+<li><strong>沙箱安全</strong>：CEL 是 Google 定义的非图灵完备表达式语言，没有任意代码执行、没有 IO、没有反射，天生适合执行”来自业务配置的表达式”。</li>
+<li><strong>类型明确</strong>：CEL 有严格的类型系统，比较、算术、集合都要求类型一致，避免 <code>&#39;1&#39; == 1</code> 这种隐式坑。</li>
+<li><strong>可解释、可移植</strong>：表达式是声明式的，和你用什么语言执行无关。将来如果迁移到 Java，可以直接对接 <code>cel-java</code>，规则语义不用重写。</li>
+</ul>
+<p>最终的分层是：**CEL 负责”叶子运算”，Python 负责”领域编排”**。</p>
+<table>
+<thead>
+<tr>
+<th>能力</th>
+<th>具体句式</th>
+<th>归属</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>比较</td>
+<td>等于、不等于、大于、不小于、小于、不超过</td>
+<td>CEL</td>
+</tr>
+<tr>
+<td>集合</td>
+<td>属于、包含全部 &#x2F; 任一、去重计数</td>
+<td>CEL</td>
+</tr>
+<tr>
+<td>算术</td>
+<td>加、减、乘、除、取负、最大 &#x2F; 最小值</td>
+<td>CEL</td>
+</tr>
+<tr>
+<td>日期</td>
+<td>两个日期相差天数</td>
+<td>CEL</td>
+</tr>
+<tr>
+<td>逻辑组合</td>
+<td>且、或、不成立（三值短路）</td>
+<td>Python</td>
+</tr>
+<tr>
+<td>流程控制</td>
+<td>条件分支、存在性、逐项检查、求和</td>
+<td>Python</td>
+</tr>
+<tr>
+<td>取数与归一</td>
+<td>本体取数、缺数判定、单位换算</td>
+<td>Python</td>
+</tr>
+</tbody></table>
+<p>这样划分的好处是：CEL 只做”无状态、可判定对错”的原子运算；需要短路、需要遍历、需要区分”缺数据”和”数据为 false”的复杂语义，交给 Python。<strong>每一步判定都能回流成结构化证据。</strong></p>
+<hr>
+<h2 id="二、引擎实现思路"><a href="#二、引擎实现思路" class="headerlink" title="二、引擎实现思路"></a>二、引擎实现思路</h2><h3 id="2-1-处理链路"><a href="#2-1-处理链路" class="headerlink" title="2.1 处理链路"></a>2.1 处理链路</h3><p>一次请求的处理分成 6 个阶段：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">① 接收请求         ref + instances + relations，≤1000 对象 / ≤1MiB</span><br><span class="line">② Schema 与规则    属性类型、规则编译，均走缓存</span><br><span class="line">③ 事实装配         按 ref 建索引，关联对象挂到集合</span><br><span class="line">④ 逐对象判定       Python 三值逻辑，叶子调 CEL</span><br><span class="line">⑤ 结果汇总         results / summaries / metrics</span><br><span class="line">⑥ 返回调用方       brief=true 仅回定位字段</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-2-中文-DSL-→-受限-AST-→-CEL-程序"><a href="#2-2-中文-DSL-→-受限-AST-→-CEL-程序" class="headerlink" title="2.2 中文 DSL → 受限 AST → CEL 程序"></a>2.2 中文 DSL → 受限 AST → CEL 程序</h3><p>业务配置的规则不是直接写 CEL，而是一套中文 DSL（”应发金额不大于 100 万元”这类）。引擎先把它 tokenize 成语法树，再做校验，最后编译成若干 CEL 小程序。</p>
+<p>编译期就拦截掉不可执行、可能失控的形态：</p>
+<ul>
+<li>表达式 ≤ 4096 字符</li>
+<li>单表 ≤ 80 项</li>
+<li>关系路径 ≤ 4 跳</li>
+<li>求值深度 ≤ 20</li>
+<li>单请求 ≤ 1000 个对象</li>
+</ul>
+<p><code>syntax.py</code> &#x2F; <code>judgment.py</code> 负责解析和编译，<code>cel_engine.py</code> 只保留一张算子表：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">SOURCES = &#123;</span><br><span class="line">    <span class="string">&#x27;eq&#x27;</span>: <span class="string">&#x27;a == b&#x27;</span>, <span class="string">&#x27;ne&#x27;</span>: <span class="string">&#x27;a != b&#x27;</span>, <span class="string">&#x27;gt&#x27;</span>: <span class="string">&#x27;a &gt; b&#x27;</span>, <span class="string">&#x27;ge&#x27;</span>: <span class="string">&#x27;a &gt;= b&#x27;</span>,</span><br><span class="line">    <span class="string">&#x27;lt&#x27;</span>: <span class="string">&#x27;a &lt; b&#x27;</span>, <span class="string">&#x27;le&#x27;</span>: <span class="string">&#x27;a &lt;= b&#x27;</span>, <span class="string">&#x27;in&#x27;</span>: <span class="string">&#x27;a in b&#x27;</span>,</span><br><span class="line">    <span class="string">&#x27;add&#x27;</span>: <span class="string">&#x27;a + b&#x27;</span>, <span class="string">&#x27;sub&#x27;</span>: <span class="string">&#x27;a - b&#x27;</span>, <span class="string">&#x27;mul&#x27;</span>: <span class="string">&#x27;a * b&#x27;</span>, <span class="string">&#x27;div&#x27;</span>: <span class="string">&#x27;a / b&#x27;</span>,</span><br><span class="line">    <span class="string">&#x27;contains_all&#x27;</span>: <span class="string">&#x27;contains_all(a, b)&#x27;</span>,</span><br><span class="line">    <span class="string">&#x27;days_between&#x27;</span>: <span class="string">&#x27;days_between(a, b)&#x27;</span>,</span><br><span class="line">    <span class="comment"># ...</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>注意这里的每个算子都是<strong>极小的 CEL 程序</strong>（只有 <code>a == b</code>），业务变量通过 activation 传入。这意味着 CEL 层本身几乎没有”复杂表达式”，它的成本主要是<strong>每次求值的框架开销</strong>——这个细节后面会变成关键证据。</p>
+<h3 id="2-3-三值逻辑与缺数处理"><a href="#2-3-三值逻辑与缺数处理" class="headerlink" title="2.3 三值逻辑与缺数处理"></a>2.3 三值逻辑与缺数处理</h3><p>判定不是简单的 True&#x2F;False，而是三值：<strong>成立 &#x2F; 不成立 &#x2F; 未知</strong>。</p>
+<ul>
+<li>数据缺失（缺字段、缺关联对象）不是 false，而是”未知”，需要单独识别，避免”没取到数据”被误判成”条件不满足”。</li>
+<li>逻辑组合用三值短路：<code>A 且 B</code>，A 为 false 就直接 false，不再求 B；A 为未知时，结果取决于 B。</li>
+</ul>
+<p>金额统一用 <code>Decimal</code>，布尔值禁止参与数值运算，类型不一致直接报错——这些都在 Python 层用异常严格守住：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">number</span>(<span class="params">value</span>):</span><br><span class="line">    <span class="keyword">if</span> <span class="built_in">isinstance</span>(value, <span class="built_in">bool</span>):</span><br><span class="line">        <span class="keyword">raise</span> InvalidRule(<span class="string">&quot;布尔值不能用于金额或数量计算&quot;</span>)</span><br><span class="line">    result = Decimal(<span class="built_in">str</span>(value))</span><br><span class="line">    <span class="keyword">if</span> <span class="keyword">not</span> result.is_finite():</span><br><span class="line">        <span class="keyword">raise</span> InvalidRule(<span class="string">&quot;金额或数量必须为有限数值&quot;</span>)</span><br><span class="line">    <span class="keyword">return</span> result</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">comparable</span>(<span class="params">left, right</span>):</span><br><span class="line">    <span class="keyword">if</span> <span class="built_in">type</span>(left) <span class="keyword">is</span> <span class="keyword">not</span> <span class="built_in">type</span>(right) <span class="keyword">and</span> <span class="keyword">not</span> _both_numeric(left, right):</span><br><span class="line">        <span class="keyword">raise</span> InvalidRule(<span class="string">&#x27;操作数类型不一致&#x27;</span>)</span><br><span class="line">    ...</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-4-三层缓存"><a href="#2-4-三层缓存" class="headerlink" title="2.4 三层缓存"></a>2.4 三层缓存</h3><p>热态下最怕每次都打上游，所以我们做了三层缓存：</p>
+<ol>
+<li><strong>Schema 缓存</strong>：本体结构（类、属性类型、关系）按本体 + 指纹缓存。</li>
+<li><strong>规则编译缓存</strong>：<code>(本体, schema 指纹, ruleId)</code> → 已编译的 <code>(program, bindings, formulas)</code>，TTL 300s。连”编译失败&#x2F;准入拦截”这种确定性结果也缓存，避免每次请求重复查本体、重复重试。</li>
+<li><strong>CEL 算子程序缓存</strong>：按源码字符串缓存 <code>compile + program</code>，全局只编译一次。</li>
+</ol>
+<p>这三层保证了热请求下 <code>schemaMs = rulesMs = 0</code>，编译不在请求路径上。</p>
+<h3 id="2-5-分组全量传值：把-N-1-消灭在接口层"><a href="#2-5-分组全量传值：把-N-1-消灭在接口层" class="headerlink" title="2.5 分组全量传值：把 N+1 消灭在接口层"></a>2.5 分组全量传值：把 N+1 消灭在接口层</h3><p>最早的接口是”只传 ID”，引擎逐对象、逐字段回查本体。这是典型的 N+1：一次请求 300 个对象，就可能产生几十上百次单实例查询。</p>
+<p>后来接口改成<strong>分组全量传值</strong>：调用方一次性把 <code>instances</code> 和 <code>relations</code> 全部带进来，根对象只传 <code>ref</code>：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;brief&quot;</span><span class="punctuation">:</span> <span class="keyword">true</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;subjects&quot;</span><span class="punctuation">:</span>  <span class="punctuation">[</span><span class="punctuation">&#123;</span> <span class="attr">&quot;ref&quot;</span><span class="punctuation">:</span> <span class="string">&quot;F-01&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;ruleIds&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;rule-1&quot;</span><span class="punctuation">]</span> <span class="punctuation">&#125;</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;instances&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;entity_root&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;F-01&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;amount&quot;</span><span class="punctuation">:</span> <span class="number">1500000</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">                 <span class="attr">&quot;entity_child&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;E-01&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;paid&quot;</span><span class="punctuation">:</span> <span class="number">800000</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;relations&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;relation_x&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;F-01&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;E-01&quot;</span><span class="punctuation">]</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>引擎按 <code>ref</code> 建索引，关联对象直接挂到集合上，<strong>一次本体查询都不发</strong>。热态下 <code>fetchMs = 0</code>、<code>upstreamCalls = 0</code>。</p>
+<p>这一步很关键：它把引擎从”IO 密集”变成了”<strong>纯 CPU 密集</strong>“。而这个转变，恰恰把 GIL 推到了台前。</p>
+<h3 id="2-6-并发与背压"><a href="#2-6-并发与背压" class="headerlink" title="2.6 并发与背压"></a>2.6 并发与背压</h3><p>服务用标准库 <code>ThreadingHTTPServer</code>，配一个 <code>BoundedSemaphore</code> 做并发上限（<code>DECISION_MAX_INFLIGHT</code>），超过就排队而不是无限堆线程。这个设计本身没问题，但它默认了一个前提：<strong>线程能并行</strong>。在 Python 里，这个前提不成立。</p>
+<hr>
+<h2 id="三、压测与几轮优化"><a href="#三、压测与几轮优化" class="headerlink" title="三、压测与几轮优化"></a>三、压测与几轮优化</h2><h3 id="3-1-单请求基线"><a href="#3-1-单请求基线" class="headerlink" title="3.1 单请求基线"></a>3.1 单请求基线</h3><p>先测单请求。5 类规则样本（比较 &#x2F; 算术 &#x2F; 分支 &#x2F; 集合 &#x2F; 一跳关联），分组全量、<code>brief=true</code>、缓存已热，按 100 &#x2F; 500 &#x2F; 1000 个对象传入，引擎采样 20 次、HTTP 采样 10 次取均值（单位 ms，格式为「引擎 &#x2F; HTTP 端到端」）：</p>
+<table>
+<thead>
+<tr>
+<th>规则样本</th>
+<th align="right">100 条</th>
+<th align="right">500 条</th>
+<th align="right">1000 条</th>
+<th align="right">单实例耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>比较</td>
+<td align="right">19.3 &#x2F; 20.3</td>
+<td align="right">98.0 &#x2F; 96.5</td>
+<td align="right">199.1 &#x2F; 202.1</td>
+<td align="right">0.199 ms</td>
+</tr>
+<tr>
+<td>算术</td>
+<td align="right">45.4 &#x2F; 44.7</td>
+<td align="right">225.7 &#x2F; 218.0</td>
+<td align="right">434.8 &#x2F; 435.7</td>
+<td align="right">0.435 ms</td>
+</tr>
+<tr>
+<td>分支</td>
+<td align="right">58.2 &#x2F; 58.8</td>
+<td align="right">280.1 &#x2F; 292.2</td>
+<td align="right">561.9 &#x2F; 561.8</td>
+<td align="right">0.562 ms</td>
+</tr>
+<tr>
+<td>集合</td>
+<td align="right">13.2 &#x2F; 14.5</td>
+<td align="right">67.5 &#x2F; 77.0</td>
+<td align="right">136.2 &#x2F; 145.0</td>
+<td align="right">0.136 ms</td>
+</tr>
+<tr>
+<td>一跳关联</td>
+<td align="right">15.7 &#x2F; 17.0</td>
+<td align="right">83.2 &#x2F; 85.9</td>
+<td align="right">166.3 &#x2F; 173.8</td>
+<td align="right">0.166 ms</td>
+</tr>
+</tbody></table>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/Python%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E-%E5%8D%95%E8%AF%B7%E6%B1%82%E8%80%97%E6%97%B6%E9%9A%8F%E5%AE%9E%E4%BE%8B%E6%95%B0%E5%A2%9E%E9%95%BF.png" alt="单请求耗时随实例数增长"></p>
+<p>结论很清晰：<strong>单实例成本 0.13–0.56 ms，随对象数线性增长；HTTP 额外开销只有 0.4–9 ms。</strong> 也就是说瓶颈完全在引擎内部的计算，而不在网络或序列化。分支型规则贵约 2.8 倍，来自小数运算和分支展开。</p>
+<h3 id="3-2-并发压测：单进程-x2F-双进程-x2F-四进程"><a href="#3-2-并发压测：单进程-x2F-双进程-x2F-四进程" class="headerlink" title="3.2 并发压测：单进程 &#x2F; 双进程 &#x2F; 四进程"></a>3.2 并发压测：单进程 &#x2F; 双进程 &#x2F; 四进程</h3><p>固定口径：100 并发，每次迭代 300 对象 × 3 规则，持续 60s，分组全量、<code>brief=true</code>。单进程直连；双进程各 50 线程；四进程经 Nginx <code>least_conn</code> 分发。</p>
+<table>
+<thead>
+<tr>
+<th>部署</th>
+<th align="right">吞吐 (req&#x2F;s)</th>
+<th align="right">平均 RT</th>
+<th align="right">P50</th>
+<th align="right">P95</th>
+<th align="right">P99</th>
+<th align="right">&gt;5s 请求</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单进程</td>
+<td align="right">14.45</td>
+<td align="right">6588 ms</td>
+<td align="right">7035</td>
+<td align="right">7826</td>
+<td align="right">8186</td>
+<td align="right">866 &#x2F; 958</td>
+</tr>
+<tr>
+<td>双进程</td>
+<td align="right">25.7</td>
+<td align="right">3757 ms</td>
+<td align="right">3803</td>
+<td align="right">4759</td>
+<td align="right">5111</td>
+<td align="right">30 &#x2F; 1641</td>
+</tr>
+<tr>
+<td>四进程 · Nginx</td>
+<td align="right"><strong>40.5</strong></td>
+<td align="right"><strong>2420 ms</strong></td>
+<td align="right">2412</td>
+<td align="right"><strong>3215</strong></td>
+<td align="right">3602</td>
+<td align="right">0 &#x2F; 2499</td>
+</tr>
+</tbody></table>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/Python%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E-%E5%B9%B6%E5%8F%91%E5%90%9E%E5%90%90%E4%B8%8EP95.png" alt="100 并发下的吞吐与 P95 延迟"></p>
+<p>这组数字信息量很大：</p>
+<ul>
+<li><strong>吞吐扩展比是 1 : 1.78 : 2.80，非线性。</strong> 进程翻倍，吞吐没有翻倍。</li>
+<li><strong>单进程有效吞吐最高</strong>。摊到每进程是 14.5 &#x2F; 12.9 &#x2F; 10.4 req&#x2F;s——进程越多，单进程越亏。</li>
+<li><strong>加进程主要改善的是排队</strong>，不是计算。P50 从 7.0s → 3.8s → 2.4s；单进程时 866&#x2F;958 个请求超过 5s，因为全挤在一个核上。</li>
+<li><strong>四进程时尾部稳定</strong>：P95 3.2s、无超过 5s 的请求、0 错误，但吞吐天花板约 41 req&#x2F;s。</li>
+</ul>
+<h3 id="3-3-优化：把-IO-干掉之后，成本全暴露在-CPU-上"><a href="#3-3-优化：把-IO-干掉之后，成本全暴露在-CPU-上" class="headerlink" title="3.3 优化：把 IO 干掉之后，成本全暴露在 CPU 上"></a>3.3 优化：把 IO 干掉之后，成本全暴露在 CPU 上</h3><p>分组全量传值上线后，我们重新做了一次<strong>单请求的阶段拆解</strong>（1440 条判定，热态）：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th align="right">耗时 (ms)</th>
+<th align="right">占比</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>引擎总计 evalMs</strong></td>
+<td align="right"><strong>95.8</strong></td>
+<td align="right">100%</td>
+</tr>
+<tr>
+<td>事实装配 facts</td>
+<td align="right">11.2</td>
+<td align="right">11.7%</td>
+</tr>
+<tr>
+<td>逐条判定 decide</td>
+<td align="right">42.9</td>
+<td align="right">44.7%</td>
+</tr>
+<tr>
+<td>└ 其中 CEL 求值</td>
+<td align="right">30.9</td>
+<td align="right">32.2%</td>
+</tr>
+<tr>
+<td>└ 其中纯 Python 逻辑</td>
+<td align="right">12.0</td>
+<td align="right">12.5%</td>
+</tr>
+<tr>
+<td>描述&#x2F;证据渲染 description</td>
+<td align="right">27.1</td>
+<td align="right">28.3%</td>
+</tr>
+<tr>
+<td>└ 其中 CEL 求值</td>
+<td align="right">6.4</td>
+<td align="right">6.7%</td>
+</tr>
+<tr>
+<td>结果组装 assemble</td>
+<td align="right">1.1</td>
+<td align="right">1.1%</td>
+</tr>
+<tr>
+<td>本体回查 fetch</td>
+<td align="right"><strong>0</strong></td>
+<td align="right">—</td>
+</tr>
+</tbody></table>
+<p><code>fetchMs = 0</code>、<code>upstreamCalls = 0</code>——IO 彻底消失，<code>evalMs</code> 全是 CPU。<strong>CEL 求值合计 37.3 ms，占了 39%。</strong></p>
+<h3 id="3-4-做一次并发扫描，确认瓶颈"><a href="#3-4-做一次并发扫描，确认瓶颈" class="headerlink" title="3.4 做一次并发扫描，确认瓶颈"></a>3.4 做一次并发扫描，确认瓶颈</h3><p>为了确认瓶颈到底是”计算重”还是”不能并行”，我们做了一次并发扫描：固定时长、不同并发度，同时采样引擎进程的 CPU 核数。</p>
+<table>
+<thead>
+<tr>
+<th align="right">并发度</th>
+<th align="right">吞吐 (req&#x2F;s)</th>
+<th align="right">引擎 CPU</th>
+<th align="right">平均延迟</th>
+<th align="right">P99</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">1</td>
+<td align="right">9.30</td>
+<td align="right"><strong>0.99 核</strong></td>
+<td align="right">107 ms</td>
+<td align="right">140 ms</td>
+</tr>
+<tr>
+<td align="right">8</td>
+<td align="right">9.12</td>
+<td align="right"><strong>1.00 核</strong></td>
+<td align="right">849 ms</td>
+<td align="right">1273 ms</td>
+</tr>
+<tr>
+<td align="right">32</td>
+<td align="right">9.22</td>
+<td align="right"><strong>1.00 核</strong></td>
+<td align="right">2993 ms</td>
+<td align="right">4136 ms</td>
+</tr>
+<tr>
+<td align="right">100</td>
+<td align="right">8.95</td>
+<td align="right"><strong>1.00 核</strong></td>
+<td align="right">8078 ms</td>
+<td align="right">14130 ms</td>
+</tr>
+</tbody></table>
+<p>这张表是整篇文章最重要的一张：</p>
+<ul>
+<li>并发从 1 拉到 100，<strong>吞吐几乎不动（9 req&#x2F;s）</strong>；</li>
+<li>进程 CPU <strong>死死钉在 1.00 核</strong>；</li>
+<li>延迟随并发<strong>线性堆积</strong>。</li>
+</ul>
+<p>这不是”算不过来”，是”<strong>只能用一个核算</strong>“。典型的 GIL 行为。</p>
+<h3 id="3-5-再往下挖：CEL-到底贵在哪"><a href="#3-5-再往下挖：CEL-到底贵在哪" class="headerlink" title="3.5 再往下挖：CEL 到底贵在哪"></a>3.5 再往下挖：CEL 到底贵在哪</h3><p>既然 CEL 占 39%，我们想知道它能不能优化。于是做了一个 micro-benchmark：同一批算子，<code>celpy</code> 求值 vs 等价的原生 Python 运算，各跑 20 万次。</p>
+<table>
+<thead>
+<tr>
+<th>算子</th>
+<th align="right">celpy</th>
+<th align="right">原生 Python</th>
+<th align="right">倍数</th>
+<th align="right">celpy 单次</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>==</code></td>
+<td align="right">20354 ms</td>
+<td align="right">12.5 ms</td>
+<td align="right">1627×</td>
+<td align="right">~102 µs</td>
+</tr>
+<tr>
+<td><code>&gt;</code></td>
+<td align="right">20066 ms</td>
+<td align="right">12.1 ms</td>
+<td align="right">1655×</td>
+<td align="right">~100 µs</td>
+</tr>
+<tr>
+<td><code>+</code></td>
+<td align="right">18456 ms</td>
+<td align="right">20.4 ms</td>
+<td align="right">906×</td>
+<td align="right">~92 µs</td>
+</tr>
+<tr>
+<td><code>in</code></td>
+<td align="right">20154 ms</td>
+<td align="right">9.3 ms</td>
+<td align="right">2162×</td>
+<td align="right">~101 µs</td>
+</tr>
+</tbody></table>
+<p><strong><code>celpy</code> 单次求值约 100 µs，比原生 Python 慢三个数量级。</strong></p>
+<p>这和之前 30.9 ms 的 <code>celDecide</code> 完全对得上：30.9 ms ÷ 273 条真正走 CEL 的判定 ≈ 113 µs&#x2F;条。也就是说，那 37 ms 的 CEL 里，<strong>真正在算业务逻辑的可能不到 0.1 ms，其余全是 <code>celpy</code> 解释器的框架开销</strong>。</p>
+<p>这个发现改变了优化的性质：**CEL 不是”算得慢”，是”启动贵”**。它每求值一次，都要走一遍解释器、类型包装、activation 构造。</p>
+<hr>
+<h2 id="四、最大的坑：GIL"><a href="#四、最大的坑：GIL" class="headerlink" title="四、最大的坑：GIL"></a>四、最大的坑：GIL</h2><h3 id="4-1-GIL-是什么"><a href="#4-1-GIL-是什么" class="headerlink" title="4.1 GIL 是什么"></a>4.1 GIL 是什么</h3><p>CPython 有一个全局解释器锁（Global Interpreter Lock）：<strong>同一时刻，一个进程里只有一个线程能执行 Python 字节码。</strong></p>
+<p>它的初衷是简化内存管理和 C 扩展的线程安全，代价是：<strong>纯 Python 的 CPU 计算无法在多核上并行。</strong> 多线程在 IO 等待时能切换（所以 IO 密集场景有效），但只要在算，就只有一个线程在动。</p>
+<h3 id="4-2-它在我们这里是怎么爆发的"><a href="#4-2-它在我们这里是怎么爆发的" class="headerlink" title="4.2 它在我们这里是怎么爆发的"></a>4.2 它在我们这里是怎么爆发的</h3><p>关键是<strong>问题的性质变了</strong>：</p>
+<ul>
+<li>改分组全量传值之前，引擎大量时间在等本体回查（IO），多线程还有意义；</li>
+<li>改完之后，<code>fetchMs = 0</code>，引擎变成<strong>纯 CPU 密集</strong>——解析、三值逻辑、CEL 求值、字符串渲染。</li>
+</ul>
+<p>于是 GIL 的代价被完全暴露：</p>
+<ol>
+<li><strong>加线程不增吞吐</strong>：100 并发下单进程 9 req&#x2F;s，和 1 并发一样，只是把队列拉长。</li>
+<li><strong>只能用满 1 核</strong>：16 核机器，进程 CPU 恒 1.00 核，剩下 15 核闲置。</li>
+<li><strong>延迟线性恶化</strong>：请求在锁上排队，并发越高，P99 越离谱（100 并发时 14 秒）。</li>
+<li><strong>多进程是唯一出路，但不优雅</strong>：四进程能到 40.5 req&#x2F;s，但进程翻倍吞吐只涨 1.78×——每个进程有独立的堆和缓存、共享同一个上游、还要额外的进程管理和内存开销。<strong>扩展是非线性的，成本是复利的。</strong></li>
+</ol>
+<h3 id="4-3-为什么”上子解释器”也不行"><a href="#4-3-为什么”上子解释器”也不行" class="headerlink" title="4.3 为什么”上子解释器”也不行"></a>4.3 为什么”上子解释器”也不行</h3><p>Python 3.12 引入了 per-interpreter GIL（子解释器各自持锁），理论上能绕开 GIL。但对我们的场景并不现实：</p>
+<ul>
+<li>生态兼容性差，大量 C 扩展（包括我们依赖的求值相关库）对子解释器支持不完整；</li>
+<li>子解释器之间共享数据、跨解释器通信的成本很高；</li>
+<li>部署和调试复杂度陡增，收益不确定。</li>
+</ul>
+<p>所以”在 Python 里彻底解决 GIL”这条路，性价比很低。</p>
+<hr>
+<h2 id="五、总结：密集计算，慎用-Python"><a href="#五、总结：密集计算，慎用-Python" class="headerlink" title="五、总结：密集计算，慎用 Python"></a>五、总结：密集计算，慎用 Python</h2><p>把几轮数据和结论串起来：</p>
+<table>
+<thead>
+<tr>
+<th>优化轮次</th>
+<th>动作</th>
+<th>效果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>第一轮</td>
+<td>接口改分组全量传值</td>
+<td><code>fetchMs</code> 从上百 ms → <strong>0</strong>，消除 N+1</td>
+</tr>
+<tr>
+<td>第二轮</td>
+<td>规则编译 &#x2F; 准入结果缓存</td>
+<td><code>rulesMs</code> 长尾消除，热态 &#x3D; 0</td>
+</tr>
+<tr>
+<td>第三轮</td>
+<td>多进程 + Nginx 扩容</td>
+<td>吞吐 14.5 → <strong>40.5 req&#x2F;s</strong>，但扩展比仅 1:1.78:2.80</td>
+</tr>
+<tr>
+<td>第四轮</td>
+<td>阶段拆解 + celpy 基准</td>
+<td>定位：<strong>GIL 单核天花板 + celpy 框架开销</strong></td>
+</tr>
+</tbody></table>
+<p>前三轮都是”正确且有收益”的优化，但它们把问题一步步逼到了同一堵墙上：<strong>Python 在纯 CPU 密集场景下，单进程只能用一个核，而且表达式求值的框架开销极大。</strong></p>
+<p>这带来两个判断：</p>
+<h3 id="5-1-对于密集计算，应避免使用-Python"><a href="#5-1-对于密集计算，应避免使用-Python" class="headerlink" title="5.1 对于密集计算，应避免使用 Python"></a>5.1 对于密集计算，应避免使用 Python</h3><p>如果重来一次，只要场景里”计算”是主要成本，就应该直接在 JVM 上做。Python 适合的是胶水、编排、IO 密集、快速验证，而不是”每秒成千上万次表达式求值”。</p>
+<h3 id="5-2-下一步：换-Java"><a href="#5-2-下一步：换-Java" class="headerlink" title="5.2 下一步：换 Java"></a>5.2 下一步：换 Java</h3><p>基于实测数据，Java 重写的预期收益可以拆成两层：</p>
+<ul>
+<li><strong>单请求 CPU 约 3–4×</strong>：CEL 求值在 JVM 上是微秒级，几乎免费；其余逻辑（判定、渲染、JSON）JVM 通常也比 CPython 快 2–3×。单请求 <code>evalMs</code> 从 ~96 ms 降到 ~22–30 ms 量级。</li>
+<li><strong>单机并发吞吐约 5–6×</strong>：没有 GIL，单进程多线程能吃满多核，且共享缓存、内存效率远高于多进程。对比现在的 4 进程 40 req&#x2F;s，单机有望到 200+ req&#x2F;s。</li>
+</ul>
+<p>迁移时有几点必须提前设计：</p>
+<ol>
+<li><strong>表达式引擎选型</strong>：CEL 生态有 <code>cel-java</code>，语义与现有实现一致，迁移风险最低。Aviator 字节码性能更强，但在”单算子简单比较”这种场景下，两者都是微秒级，<strong>差异对整体耗时无感</strong>，反而要重写语义、评估沙箱安全。优先选语义一致性，而不是纸面性能。</li>
+<li><strong>行为一致性</strong>：三值逻辑、缺数判定、Decimal&#x2F;date 语义必须有大量 golden case 回归，保证迁移前后逐条判定完全一致。</li>
+<li><strong>JVM 预热</strong>：JIT 有冷启动，低频场景要评估预热策略，避免”迁移后低频更慢”。</li>
+</ol>
+<h3 id="最后一句"><a href="#最后一句" class="headerlink" title="最后一句"></a>最后一句</h3><p>选 Python 不是错，它是当时约束下的合理选择；但<strong>性能瓶颈不会因为选型时的理由而消失</strong>。当 IO 被优化掉、计算被推到台前时，GIL 就是那个绕不过去的结构性成本。</p>
+<p>如果你的系统也是”Python 编排 + 大量表达式求值”，建议早点做一次并发扫描——<strong>如果吞吐不随并发增长、CPU 钉在 1 核，那就是 GIL，别再优化算法了，该换运行时了。</strong></p>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/" title="Python 做规则引擎：从选型、实现到撞上 GIL">https://xssdpgy.github.io/2026/12/09/Python 做规则引擎：从选型、实现到撞上 GIL/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E/" rel="tag"># 规则引擎</a>
+              <a href="/tags/Python/" rel="tag"># Python</a>
+              <a href="/tags/GIL/" rel="tag"># GIL</a>
+              <a href="/tags/%E8%B8%A9%E5%9D%91/" rel="tag"># 踩坑</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/" rel="prev" title="分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标">
+      <i class="fa fa-chevron-left"></i> 分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/" rel="next" title="Java 做规则引擎：从选型、实现到 350 req/s">
+      Java 做规则引擎：从选型、实现到 350 req/s <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Python-%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A-GIL"><span class="nav-text">Python 做规则引擎：从选型、实现到撞上 GIL</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%83%8C%E6%99%AF"><span class="nav-text">背景</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%80%89%E5%9E%8B%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E6%98%AF-Python-CEL"><span class="nav-text">一、选型：为什么是 Python + CEL</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-1-%E8%AF%AD%E8%A8%80%E9%80%89%E5%9E%8B%E7%9A%84%E7%8E%B0%E5%AE%9E%E7%BA%A6%E6%9D%9F"><span class="nav-text">1.1 语言选型的现实约束</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-2-%E4%B8%BA%E4%BB%80%E4%B9%88%E5%88%A4%E5%AE%9A%E5%86%85%E6%A0%B8%E9%80%89-CEL"><span class="nav-text">1.2 为什么判定内核选 CEL</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%BC%95%E6%93%8E%E5%AE%9E%E7%8E%B0%E6%80%9D%E8%B7%AF"><span class="nav-text">二、引擎实现思路</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%A4%84%E7%90%86%E9%93%BE%E8%B7%AF"><span class="nav-text">2.1 处理链路</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E4%B8%AD%E6%96%87-DSL-%E2%86%92-%E5%8F%97%E9%99%90-AST-%E2%86%92-CEL-%E7%A8%8B%E5%BA%8F"><span class="nav-text">2.2 中文 DSL → 受限 AST → CEL 程序</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E4%B8%89%E5%80%BC%E9%80%BB%E8%BE%91%E4%B8%8E%E7%BC%BA%E6%95%B0%E5%A4%84%E7%90%86"><span class="nav-text">2.3 三值逻辑与缺数处理</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-%E4%B8%89%E5%B1%82%E7%BC%93%E5%AD%98"><span class="nav-text">2.4 三层缓存</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-5-%E5%88%86%E7%BB%84%E5%85%A8%E9%87%8F%E4%BC%A0%E5%80%BC%EF%BC%9A%E6%8A%8A-N-1-%E6%B6%88%E7%81%AD%E5%9C%A8%E6%8E%A5%E5%8F%A3%E5%B1%82"><span class="nav-text">2.5 分组全量传值：把 N+1 消灭在接口层</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-6-%E5%B9%B6%E5%8F%91%E4%B8%8E%E8%83%8C%E5%8E%8B"><span class="nav-text">2.6 并发与背压</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%8E%8B%E6%B5%8B%E4%B8%8E%E5%87%A0%E8%BD%AE%E4%BC%98%E5%8C%96"><span class="nav-text">三、压测与几轮优化</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%8D%95%E8%AF%B7%E6%B1%82%E5%9F%BA%E7%BA%BF"><span class="nav-text">3.1 单请求基线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E5%B9%B6%E5%8F%91%E5%8E%8B%E6%B5%8B%EF%BC%9A%E5%8D%95%E8%BF%9B%E7%A8%8B-x2F-%E5%8F%8C%E8%BF%9B%E7%A8%8B-x2F-%E5%9B%9B%E8%BF%9B%E7%A8%8B"><span class="nav-text">3.2 并发压测：单进程 &#x2F; 双进程 &#x2F; 四进程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E4%BC%98%E5%8C%96%EF%BC%9A%E6%8A%8A-IO-%E5%B9%B2%E6%8E%89%E4%B9%8B%E5%90%8E%EF%BC%8C%E6%88%90%E6%9C%AC%E5%85%A8%E6%9A%B4%E9%9C%B2%E5%9C%A8-CPU-%E4%B8%8A"><span class="nav-text">3.3 优化：把 IO 干掉之后，成本全暴露在 CPU 上</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E5%81%9A%E4%B8%80%E6%AC%A1%E5%B9%B6%E5%8F%91%E6%89%AB%E6%8F%8F%EF%BC%8C%E7%A1%AE%E8%AE%A4%E7%93%B6%E9%A2%88"><span class="nav-text">3.4 做一次并发扫描，确认瓶颈</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-5-%E5%86%8D%E5%BE%80%E4%B8%8B%E6%8C%96%EF%BC%9ACEL-%E5%88%B0%E5%BA%95%E8%B4%B5%E5%9C%A8%E5%93%AA"><span class="nav-text">3.5 再往下挖：CEL 到底贵在哪</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%9C%80%E5%A4%A7%E7%9A%84%E5%9D%91%EF%BC%9AGIL"><span class="nav-text">四、最大的坑：GIL</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-GIL-%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-text">4.1 GIL 是什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E5%AE%83%E5%9C%A8%E6%88%91%E4%BB%AC%E8%BF%99%E9%87%8C%E6%98%AF%E6%80%8E%E4%B9%88%E7%88%86%E5%8F%91%E7%9A%84"><span class="nav-text">4.2 它在我们这里是怎么爆发的</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E4%B8%8A%E5%AD%90%E8%A7%A3%E9%87%8A%E5%99%A8%E2%80%9D%E4%B9%9F%E4%B8%8D%E8%A1%8C"><span class="nav-text">4.3 为什么”上子解释器”也不行</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%80%BB%E7%BB%93%EF%BC%9A%E5%AF%86%E9%9B%86%E8%AE%A1%E7%AE%97%EF%BC%8C%E6%85%8E%E7%94%A8-Python"><span class="nav-text">五、总结：密集计算，慎用 Python</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#5-1-%E5%AF%B9%E4%BA%8E%E5%AF%86%E9%9B%86%E8%AE%A1%E7%AE%97%EF%BC%8C%E5%BA%94%E9%81%BF%E5%85%8D%E4%BD%BF%E7%94%A8-Python"><span class="nav-text">5.1 对于密集计算，应避免使用 Python</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-2-%E4%B8%8B%E4%B8%80%E6%AD%A5%EF%BC%9A%E6%8D%A2-Java"><span class="nav-text">5.2 下一步：换 Java</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%9C%80%E5%90%8E%E4%B8%80%E5%8F%A5"><span class="nav-text">最后一句</span></a></li></ol></li></ol></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">60</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">64</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : '4e522c4a0bbe2f732d529d6ff57e8e00',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

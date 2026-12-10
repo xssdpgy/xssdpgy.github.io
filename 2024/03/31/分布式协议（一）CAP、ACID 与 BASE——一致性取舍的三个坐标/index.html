@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="引言做分布式系统，绕不开一个让人头疼的选择：网络会出问题，节点间消息会丢、会延迟，这时候系统该继续对外服务，还是先保证各节点数据对得上？两种都要，往往顾此失彼。很多人凭经验选，说不清依据，换一个业务场景又得重新试一遍。 CAP 给出的是一个能拿来套的判断框架。它把分布式系统的特性抽象成一致性、可用性、分区容错性三个指标，告诉你哪些能同时拿到、哪些必须取舍。ACID 和 BASE 站在取舍的两端：一">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标">
+<meta property="og:url" content="https://xssdpgy.github.io/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="引言做分布式系统，绕不开一个让人头疼的选择：网络会出问题，节点间消息会丢、会延迟，这时候系统该继续对外服务，还是先保证各节点数据对得上？两种都要，往往顾此失彼。很多人凭经验选，说不清依据，换一个业务场景又得重新试一遍。 CAP 给出的是一个能拿来套的判断框架。它把分布式系统的特性抽象成一致性、可用性、分区容错性三个指标，告诉你哪些能同时拿到、哪些必须取舍。ACID 和 BASE 站在取舍的两端：一">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2024-03-31T14:47:07.000Z">
+<meta property="article:modified_time" content="2024-03-31T14:47:07.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="分布式">
+<meta property="article:tag" content="共识算法">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-03-31 22:47:07" itemprop="dateCreated datePublished" datetime="2024-03-31T22:47:07+08:00">2024-03-31</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5.5k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>做分布式系统，绕不开一个让人头疼的选择：网络会出问题，节点间消息会丢、会延迟，这时候系统该继续对外服务，还是先保证各节点数据对得上？两种都要，往往顾此失彼。很多人凭经验选，说不清依据，换一个业务场景又得重新试一遍。</p>
+<p>CAP 给出的是一个能拿来套的判断框架。它把分布式系统的特性抽象成一致性、可用性、分区容错性三个指标，告诉你哪些能同时拿到、哪些必须取舍。ACID 和 BASE 站在取舍的两端：一个把强一致推到极致，一个用最终一致换高可用。三者摆在一起，构成一张完整的坐标图，供不同数据各自定位。</p>
+<p>这篇先把三个指标的确切含义讲清楚，尤其是容易被误解的「CAP 三选二」；再看 ACID 用二阶段提交和 TCC 实现强一致的代价， BASE 用四个手段实现基本可用、用几种修复方式收敛到最终一致。这些概念是后面所有协议的地基，Paxos、Raft 解决的是同一类取舍下的具体问题。</p>
+<p>整个系列六篇，按下面的顺序展开：</p>
+<ul>
+<li>分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标</li>
+<li>分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步</li>
+<li>分布式协议（三）Raft——选主、日志复制与成员变更</li>
+<li>分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法</li>
+<li>分布式协议（五）ZAB——操作顺序性怎么保证</li>
+<li>分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗</li>
+</ul>
+<p>不必从头顺着读，哪篇的问题眼下更急，就从哪篇开始。</p>
+<span id="more"></span>
+
+<h2 id="CAP-的取舍"><a href="#CAP-的取舍" class="headerlink" title="CAP 的取舍"></a>CAP 的取舍</h2><p>CAP 的三个指标各有确切含义，含糊不得。</p>
+<p>一致性说的是：客户端每次读，不管访问哪个节点，要么读到同一份最新的数据，要么读取失败。它强调的是各节点之间的数据一致，跟单机上的「数据完整」是两码事。可用性说的是：任何请求访问任何节点，都能得到响应，但不保证是最新的数据。分区容错性说的是：节点间出现任意数量的消息丢失或高延迟时，系统仍能继续提供服务。</p>
+<p>两个节点的 KV 存储，原始值 X&#x3D;1，客户端向节点 1 发 <code>SET X=2</code>。如果节点 1 只改自己的值就返回成功，节点 2 仍是 1，之后访问两个节点会读到不同结果，这就违反了一致性。如果两个节点都更新完再返回，之后读哪个节点都是 2，一致性就成立。可用的要求更宽松：不管两节点数据是否一致，只要收到请求就回一个 X 的值，服务就没断。</p>
+<pre class="mermaid">
+sequenceDiagram
+    participant C as 客户端
+    participant N1 as 节点 1
+    participant N2 as 节点 2
+    C-&gt;&gt;N1: SET X&#x3D;2
+    N1-&gt;&gt;N2: 同步 X&#x3D;2
+    N2--&gt;&gt;N1: 确认
+    N1--&gt;&gt;C: 返回成功
+    C-&gt;&gt;N2: GET X
+    N2--&gt;&gt;C: 返回 2
+</pre>
+
+<p>这套指标最常被误用的是那句「CAP 三选二」。它出自 Brewer 的猜想，后来由 Gilbert 和 Lynch 证明——证明时为严谨起见，把一致性限制成了原子性。但很多人由此推出一个错误结论：分布式系统任何时候都只能在 C 和 A 里挑一个。</p>
+<p>真实情况是：网络正常、没有分区的时候，C 和 A 可以同时满足，而系统绝大部分时间就处在这个状态。只有分区真的发生、需要 P 的时候，才不得不在 C 和 A 之间做选择——要么拒绝写入以保证数据一致（CP），要么让各节点用本地数据应答以保证服务可用（AP）。分区容错性 P 是分布式系统的前提，节点间通信故障是必然发生的，舍弃 P 等于退回单机，不在讨论范围内。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;客户端请求&quot;] --&gt; B{&quot;是否发生网络分区?&quot;}
+    B --&gt;|&quot;否, 绝大多数时候&quot;| C[&quot;C 与 A 可同时满足&quot;]
+    B --&gt;|&quot;是&quot;| D{&quot;选择 C 还是 A?&quot;}
+    D --&gt;|&quot;选 C: CP&quot;| E[&quot;拒绝写入, 保证数据一致&quot;]
+    D --&gt;|&quot;选 A: AP&quot;| F[&quot;各节点用本地数据应答&quot;]
+</pre>
+
+<p>怎么定这个选择？看不一致会不会真的影响业务。以自研 InfluxDB 的设计为例，META 节点存的是数据库名、表名、保留策略这类关键元信息，一旦各节点不一致，某些节点会写不进时序数据，直接干扰系统运行，所以选 CP。DATA 节点存的是时序记录本身，访问频繁，水平扩展和可用性更要紧，短时间的记录不一致可以接受，所以选 AP。同一个系统里，两个逻辑单元可以走两条完全不同的路。</p>
+<p>顺带说一句，这里的一致性指的是「各节点数据相同」，别和后面 ACID 里事务的「完整性」混为一谈。有团队出于数据完整的考虑，给 DATA 节点套上 Raft 这类强一致算法，反而会丢数据——Raft 一切以领导者为准，领导者上的日志覆盖动作在时序写入场景下可能造成记录缺失。</p>
+<h2 id="ACID-与强一致"><a href="#ACID-与强一致" class="headerlink" title="ACID 与强一致"></a>ACID 与强一致</h2><p>ACID 是对事务特性的抽象：实现了操作的 ACID 特性，就等于实现了事务。单机上靠锁和时间序列保证操作顺序执行，实现起来不算难；难在多节点——这些机制只能保证单个节点上的特性，管不到节点之间。解决办法是分布式事务协议，典型的是二阶段提交（2PC）和 TCC。</p>
+<p>二阶段提交把一个提交拆成投票和执行两步，需要一个协调者。用三国协同出兵来类比：赵做协调者，先分别问魏、韩「明天能否出兵」，三方各自评估、预留时间并锁定，都不再安排别的军事活动，这就是提交请求阶段。赵收到全部 YES 后进入提交执行阶段，通知魏、韩出兵，执行完再汇报结果。只要有一方不方便，整个计划取消。三个阶段国家的操作构成一个分布式事务，要么全做，要么全不做。</p>
+<pre class="mermaid">
+sequenceDiagram
+    participant Z as 协调者赵
+    participant W as 参与者魏
+    participant H as 参与者韩
+    Z-&gt;&gt;W: 投票请求: 明天出兵?
+    Z-&gt;&gt;H: 投票请求: 明天出兵?
+    W--&gt;&gt;Z: YES, 预留资源
+    H--&gt;&gt;Z: YES, 预留资源
+    Z-&gt;&gt;W: 提交: 出兵
+    Z-&gt;&gt;H: 提交: 出兵
+    W--&gt;&gt;Z: 完成
+    H--&gt;&gt;Z: 完成
+</pre>
+
+<p>第一阶段的投票有个硬约束：参与者一旦投了 YES，就必须保证自己能完成提交，即使中途故障或被替换也不能反悔，这靠把提交信息持久化、重启后恢复状态来实现。第二阶段所有参与者执行统一的决定，这一步是为了 ACID 里的原子性。二阶段提交最早用于数据库分布式事务，现在常用的是基于它提出的 XA 协议，MySQL 的 XA 就是一例。</p>
+<p>2PC 和 XA 的问题在两处。一是提交请求阶段要预留资源，预留期间别人动不了，数据库作为独立系统，锁的粒度没法按业务特点弹性调整，并发性能受影响。二是数据库是独立第三方，改不动它的核心逻辑。TCC 就是冲着这两点来的。</p>
+<p>TCC 是 Try（预留）、Confirm（确认）、Cancel（撤销）三步，本质是业务层面的补偿事务：每个操作配一个确认和一个撤销操作，在业务代码里实现。苏秦直接通知三国预留时间，收到全部 OK 就执行确认，有一方没到位就撤销。它不依赖数据库事务，锁粒度由业务定，能减轻数据库压力，代价是代码侵入强、实现复杂。Confirm 和 Cancel 可能重试，必须做成幂等——执行多次的效果和一次相同，通常用唯一标识实现。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Try    -&gt; 预留资源, 记录事务标识</span><br><span class="line">Confirm -&gt; 用标识确认, 重复执行不产生副作用</span><br><span class="line">Cancel  -&gt; 用标识撤销, 重复执行不产生副作用</span><br></pre></td></tr></table></figure>
+
+<p>选 2PC 还是 TCC，有个务实顺序：优先用现成的事务型数据库（比如 MySQL XA），不够用时再上 TCC。三阶段提交针对 2PC「协调者故障、参与者长期锁资源」的痛点加了询问阶段和超时机制，代价是消息更多、延迟更高，用得很少。</p>
+<p>把 ACID 放到 CAP 的坐标里看，它是一致性这一端的边界：要求全部节点确认，而 Paxos、Raft 只要大多数节点确认就提交。代价很直接——一个节点故障，整个分布式事务失败。绝大部分场景对一致性没这么高要求，短暂不一致可接受，从可用性和并发性能出发，非必须不要上事务。</p>
+<h2 id="BASE-与最终一致"><a href="#BASE-与最终一致" class="headerlink" title="BASE 与最终一致"></a>BASE 与最终一致</h2><p>BASE 是 CAP 里 AP 方向的延伸，来自大规模互联网系统的实践总结，核心是基本可用（Basically Available）和最终一致性（Eventually Consistent）。有人还提软状态，指的只是副本间短暂不一致的过渡状态，知道即可。</p>
+<p>基本可用的意思是：系统遇到故障或过载时牺牲部分功能，保住核心功能。四个常用手段：流量削峰，把请求错开——12306 春运时深圳的票 8 点开售、北京的 9 点开售，削弱峰值；延迟响应，请求进队列慢慢处理，用响应时间换核心功能不崩；体验降级，过载时图片超时就换小图、降清晰度；过载保护，请求排队超过阈值（比如 100ms）直接拒绝，队列满了清掉一部分。四者的共同点是牺牲次要的，保住主要的。</p>
+<pre class="mermaid">
+flowchart LR
+    A[&quot;突发流量&quot;] --&gt; B[&quot;流量削峰&lt;br&#x2F;&gt;按时段错开&quot;]
+    B --&gt; C[&quot;延迟响应&lt;br&#x2F;&gt;排队处理&quot;]
+    C --&gt; D[&quot;体验降级&lt;br&#x2F;&gt;小图替代&quot;]
+    D --&gt; E[&quot;过载保护&lt;br&#x2F;&gt;超时拒绝&quot;]
+    E --&gt; F[&quot;核心功能可用&quot;]
+</pre>
+
+<p>最终一致性说的是：所有副本经过一段时间同步后，最终达到一致，中间有短暂延迟。绝大多数互联网系统用的都是它，实在容不了延迟才上强一致——决定系统运行的敏感元数据、跟钱有关的支付数据。强一致可以看成延迟为零的最终一致。分布式锁的数据容不了延迟，用强一致；QQ 状态容得下，用最终一致。</p>
+<p>实现最终一致，先定以什么为准：以最新写入为准（AP 模型的 KV 存储多用这种），或以第一次写入为准（不希望数据被改时）。修复方式三种：读时修复，读取时检测到副本不一致就修，Cassandra 的 Read Repair 是代表；写时修复，写入失败就缓存下来定时重传，Cassandra 的 Hinted Handoff 属于这类；异步修复，定时对账检测并修复，最常用。写时修复不用做一致性对比，消耗低，优先选它；另两种要做对比、消耗大，得优化对比算法。再补一个自定义写一致性级别（All、Quorum、One、Any），让用户按业务选，设成 All 就得到强一致。</p>
+<p>回到 InfluxDB 的 DATA 节点：读写是核心，用分片加多副本保障基本可用——同一业务的数据先分片，再以多份副本散到不同节点，3 节点 2 副本的集群，除非过半节点故障，读写都在。最终一致靠写时修复加异步修复，再开放 All、Quorum、One、Any 四种写一致性级别。</p>
+<h2 id="一致性的坐标"><a href="#一致性的坐标" class="headerlink" title="一致性的坐标"></a>一致性的坐标</h2><p>把三个概念放在同一张图上，关系就清楚了。横轴是可用性，纵轴是一致性强度。ACID 站在纵轴顶端：全部节点确认，一致性最强，可用性最低。Paxos、Raft 这类多数派算法稍往下：大多数节点确认就提交，一致性略松，可用性更好。BASE 在右下：用最终一致换高可用。CAP 则是这张图的度量尺——它本身不告诉你选哪个，只告诉你分区发生时，往可用性走就要放弃强一致，往一致性走就要接受拒绝服务。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;分区发生时的取舍&quot;] --&gt; B[&quot;ACID&lt;br&#x2F;&gt;全部节点确认&lt;br&#x2F;&gt;一致性最强 可用性最低&quot;]
+    A --&gt; C[&quot;Paxos &#x2F; Raft&lt;br&#x2F;&gt;多数派确认&lt;br&#x2F;&gt;一致性与可用性折中&quot;]
+    A --&gt; D[&quot;BASE&lt;br&#x2F;&gt;最终一致&lt;br&#x2F;&gt;可用性优先&quot;]
+    B --&gt; E[&quot;代价: 单节点故障即失败&quot;]
+    C --&gt; F[&quot;代价: 少数派不可用&quot;]
+    D --&gt; G[&quot;代价: 存在短暂不一致&quot;]
+</pre>
+
+<p>一致性要求高到什么程度，决定你能接受多大的代价。系统里不同数据的这条线可以不一样——元信息走强一致，时序记录走最终一致。放在同一张图上逐项定位，比笼统地说「我们要强一致」有用得多。</p>
+<h2 id="取舍判断速查"><a href="#取舍判断速查" class="headerlink" title="取舍判断速查"></a>取舍判断速查</h2><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>推荐取舍</th>
+<th>依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>关键元信息、配置、路由</td>
+<td>CP &#x2F; 强一致</td>
+<td>不一致会直接让系统跑不起来</td>
+</tr>
+<tr>
+<td>时序记录、状态数据、可容忍延迟的业务数据</td>
+<td>AP &#x2F; 最终一致</td>
+<td>短暂不一致可接受，读写可用性更要紧</td>
+</tr>
+<tr>
+<td>跨系统操作要求全部成功或全部失败</td>
+<td>ACID 事务（2PC &#x2F; XA）</td>
+<td>原子性优先，接受资源锁定和单节点故障风险</td>
+</tr>
+<tr>
+<td>需要按业务弹性控制锁粒度</td>
+<td>TCC</td>
+<td>补偿逻辑在业务侧，代价是代码侵入和复杂度</td>
+</tr>
+<tr>
+<td>突发流量、系统过载</td>
+<td>BASE 基本可用</td>
+<td>牺牲次要功能保核心，四种手段按场景组合</td>
+</tr>
+<tr>
+<td>副本数据短期不一致</td>
+<td>最终一致 + 修复</td>
+<td>优先写时修复，再配异步对账</td>
+</tr>
+</tbody></table>
+<h2 id="小结与参考"><a href="#小结与参考" class="headerlink" title="小结与参考"></a>小结与参考</h2><p>CAP 是一把尺子，量的是一致性和可用性在分区发生时能各让多少；ACID 和 BASE 是这把尺子量出来的两端，一个把强一致做到全部确认，一个用最终一致把可用性拉满。三者属于同一问题的不同取舍点，各占坐标上一处。设计动作在于逐项定位系统里的每类数据——哪些差一秒都不行，哪些晚几秒无所谓——再决定各自走哪条路。后面几篇展开的 Paxos、Raft、ZAB，解决的正是这条坐标上某个位置的工程实现。</p>
+<p><strong>参考</strong></p>
+<ul>
+<li>《分布式协议与算法实战》</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/" title="分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标">https://xssdpgy.github.io/2024/03/31/分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" rel="tag"># 分布式</a>
+              <a href="/tags/%E5%85%B1%E8%AF%86%E7%AE%97%E6%B3%95/" rel="tag"># 共识算法</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/03/29/MySQL%EF%BC%88%E5%85%AB%EF%BC%89%E6%95%B0%E6%8D%AE%E5%AE%89%E5%85%A8%E4%B8%8E%E8%AF%AF%E5%88%A0%E6%81%A2%E5%A4%8D/" rel="prev" title="MySQL（八）数据安全与误删恢复">
+      <i class="fa fa-chevron-left"></i> MySQL（八）数据安全与误删恢复
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/" rel="next" title="Python 做规则引擎：从选型、实现到撞上 GIL">
+      Python 做规则引擎：从选型、实现到撞上 GIL <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#CAP-%E7%9A%84%E5%8F%96%E8%88%8D"><span class="nav-text">CAP 的取舍</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#ACID-%E4%B8%8E%E5%BC%BA%E4%B8%80%E8%87%B4"><span class="nav-text">ACID 与强一致</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#BASE-%E4%B8%8E%E6%9C%80%E7%BB%88%E4%B8%80%E8%87%B4"><span class="nav-text">BASE 与最终一致</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E8%87%B4%E6%80%A7%E7%9A%84%E5%9D%90%E6%A0%87"><span class="nav-text">一致性的坐标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%96%E8%88%8D%E5%88%A4%E6%96%AD%E9%80%9F%E6%9F%A5"><span class="nav-text">取舍判断速查</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93%E4%B8%8E%E5%8F%82%E8%80%83"><span class="nav-text">小结与参考</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">60</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">64</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : '5942cc86b5c18ef465c491679240b306',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

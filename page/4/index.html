@@ -197,6 +197,282 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/07/10/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%8D%81%E4%B8%80%EF%BC%89%E9%99%8D%E7%BA%A7%E7%86%94%E6%96%AD%E4%B8%8E%E6%B5%81%E9%87%8F%E6%8E%A7%E5%88%B6/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2023/07/10/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%8D%81%E4%B8%80%EF%BC%89%E9%99%8D%E7%BA%A7%E7%86%94%E6%96%AD%E4%B8%8E%E6%B5%81%E9%87%8F%E6%8E%A7%E5%88%B6/" class="post-title-link" itemprop="url">高并发（十一）降级熔断与流量控制</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2023-07-10 22:52:26" itemprop="dateCreated datePublished" datetime="2023-07-10T22:52:26+08:00">2023-07-10</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">架构设计</span></a>
+                </span>
+                  ，
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E9%AB%98%E5%B9%B6%E5%8F%91/" itemprop="url" rel="index"><span itemprop="name">高并发</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.4k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>降级按非核心依赖清单逐项关，别在故障时临时翻代码找哪些能停。熔断保护的是调用方手里的线程，它不会把下游修好，只让调用快速失败、把资源还回来。限流阈值同理，得从压测拐点取，拍出来的数不是误伤就是形同虚设。先看一个常见的场景：2 万 QPS 涌到入口，数据库同步写入只扛得住 2000 TPS，支付回调又从 50 毫秒拖到 2 秒，下单应用的线程池被占满，整条链路跟着不可用。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2023/07/10/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%8D%81%E4%B8%80%EF%BC%89%E9%99%8D%E7%BA%A7%E7%86%94%E6%96%AD%E4%B8%8E%E6%B5%81%E9%87%8F%E6%8E%A7%E5%88%B6/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/07/05/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%8D%81%EF%BC%89%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7%E3%80%81%E5%8E%8B%E6%B5%8B%E4%B8%8E%E9%85%8D%E7%BD%AE%E7%AE%A1%E7%90%86/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2023/07/05/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%8D%81%EF%BC%89%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7%E3%80%81%E5%8E%8B%E6%B5%8B%E4%B8%8E%E9%85%8D%E7%BD%AE%E7%AE%A1%E7%90%86/" class="post-title-link" itemprop="url">高并发（十）可观测性、压测与配置管理</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2023-07-05 21:57:13" itemprop="dateCreated datePublished" datetime="2023-07-05T21:57:13+08:00">2023-07-05</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">架构设计</span></a>
+                </span>
+                  ，
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E9%AB%98%E5%B9%B6%E5%8F%91/" itemprop="url" rel="index"><span itemprop="name">高并发</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.3k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>监控指标按主机、组件、应用、业务四层收，报警要指向一个具体动作——报表再全，值班的人分不清该扩容还是该回滚，等于没监控。全链路压测的门槛也不在压测工具，而在流量隔离与数据污染。先看一个常见的场景：2 万 QPS 的压测流量打到线上，5000 件库存被压测订单扣成负数，真实用户无货可抢；活动开关和限流阈值要能灰度下发、能回滚，改一次阈值不该逼着应用重启。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2023/07/05/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%8D%81%EF%BC%89%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7%E3%80%81%E5%8E%8B%E6%B5%8B%E4%B8%8E%E9%85%8D%E7%BD%AE%E7%AE%A1%E7%90%86/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/06/26/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%B9%9D%EF%BC%89%E6%9C%8D%E5%8A%A1%E6%B2%BB%E7%90%86%E4%B8%8E%E6%B5%81%E9%87%8F%E5%85%A5%E5%8F%A3%E8%AE%BE%E8%AE%A1/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2023/06/26/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%B9%9D%EF%BC%89%E6%9C%8D%E5%8A%A1%E6%B2%BB%E7%90%86%E4%B8%8E%E6%B5%81%E9%87%8F%E5%85%A5%E5%8F%A3%E8%AE%BE%E8%AE%A1/" class="post-title-link" itemprop="url">高并发（九）服务治理与流量入口设计</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2023-06-26 10:43:43" itemprop="dateCreated datePublished" datetime="2023-06-26T10:43:43+08:00">2023-06-26</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">架构设计</span></a>
+                </span>
+                  ，
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E9%AB%98%E5%B9%B6%E5%8F%91/" itemprop="url" rel="index"><span itemprop="name">高并发</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>8k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>流量入口这几层各有各的活。负载均衡负责分发，鉴权与限流归网关；慢请求靠 Trace 还原，多机房先定数据写在哪、往哪同步；把治理逻辑挪出业务进程，是 ServiceMesh 的事。一个组件不该全背。先看一个常见情况：秒杀整点 2 万 QPS 打到入口，有人把鉴权、库存预检、订单参数校验全塞进网关，网关一升级全站不可用，业务改个字段还得跟着发版。横切逻辑放网关、业务语义留应用，各层才扩得动。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2023/06/26/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%B9%9D%EF%BC%89%E6%9C%8D%E5%8A%A1%E6%B2%BB%E7%90%86%E4%B8%8E%E6%B5%81%E9%87%8F%E5%85%A5%E5%8F%A3%E8%AE%BE%E8%AE%A1/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
     <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/06/22/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E5%85%AB%EF%BC%89%E6%9C%8D%E5%8A%A1%E5%8C%96%E6%8B%86%E5%88%86%E4%B8%8E%20RPC%20%E8%B0%83%E7%94%A8%E9%93%BE/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -836,301 +1112,6 @@
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/04/28/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%BA%8C%EF%BC%89%E6%9E%B6%E6%9E%84%E5%88%86%E5%B1%82%E4%B8%8E%E9%AB%98%E5%8F%AF%E7%94%A8%E3%80%81%E6%98%93%E6%89%A9%E5%B1%95%E8%AE%BE%E8%AE%A1/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/04/28/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%BA%8C%EF%BC%89%E6%9E%B6%E6%9E%84%E5%88%86%E5%B1%82%E4%B8%8E%E9%AB%98%E5%8F%AF%E7%94%A8%E3%80%81%E6%98%93%E6%89%A9%E5%B1%95%E8%AE%BE%E8%AE%A1/" class="post-title-link" itemprop="url">高并发（二）架构分层与高可用、易扩展设计</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-04-28 23:49:24" itemprop="dateCreated datePublished" datetime="2023-04-28T23:49:24+08:00">2023-04-28</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">架构设计</span></a>
-                </span>
-                  ，
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E9%AB%98%E5%B9%B6%E5%8F%91/" itemprop="url" rel="index"><span itemprop="name">高并发</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>6.3k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>6 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>分层的目的是隔离变更和故障，不是照着模板搭三层目录。高可用要靠冗余、故障发现、切换三件事凑齐，光堆副本不产生可用性；易扩展靠无状态和可水平拆分，有状态那部分才是难点。比如整点开抢的下单链路，网关、应用、缓存都按峰值扩了机器，某台应用进程崩了仍有请求被打过去，错误率抬起来，缺的不是机器数，是摘除和切换的判断。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/04/28/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%BA%8C%EF%BC%89%E6%9E%B6%E6%9E%84%E5%88%86%E5%B1%82%E4%B8%8E%E9%AB%98%E5%8F%AF%E7%94%A8%E3%80%81%E6%98%93%E6%89%A9%E5%B1%95%E8%AE%BE%E8%AE%A1/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/04/24/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%B8%80%EF%BC%89%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1%E7%9B%AE%E6%A0%87%E4%B8%8E%E5%AE%B9%E9%87%8F%E5%BA%A6%E9%87%8F/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/04/24/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%B8%80%EF%BC%89%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1%E7%9B%AE%E6%A0%87%E4%B8%8E%E5%AE%B9%E9%87%8F%E5%BA%A6%E9%87%8F/" class="post-title-link" itemprop="url">高并发（一）系统设计目标与容量度量</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-04-24 22:47:05" itemprop="dateCreated datePublished" datetime="2023-04-24T22:47:05+08:00">2023-04-24</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">架构设计</span></a>
-                </span>
-                  ，
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E9%AB%98%E5%B9%B6%E5%8F%91/" itemprop="url" rel="index"><span itemprop="name">高并发</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>7.6k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>7 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>先看一个常见的秒杀需求：单 SKU，库存 5000 件，预约三十万人，整点开抢。运营给的口径往往就这一句，剩下的要技术侧自己补——峰值多少 QPS、每一层能扛多少、瓶颈在哪一层。常见的讨论是从「加多少台机器」开始的：网关加几台、应用加几台，数据库不动。问题不在加少了，在于跳过了度量：峰值没算过，数据库那一层扛不扛得住就无从判断。这类活动里先出问题的通常不是网关，是被同步写入压住的订单库，响应时间从几十毫秒抬到几秒，支付回调跟着一起变慢。</p>
-<p>这组文章按十二篇来排，从度量写起，一直写到大促链路落地。案例统一用大促秒杀下的下单与履约：整点开抢、单 SKU、峰值是日常的几十到上百倍，链路还是下单、锁库存、支付、发货那一条。站点前面有十篇 DDD，那组文章关心业务边界的划分；这里只关心流量和容量，同一个业务域，名词不用重新认。</p>
-<p>顺序是从下往上排的：先量清楚再谈优化，接着是数据层、消息与服务、稳定性，最后落到两个读模型实战。面试技巧、组件源码、学习方法这些不讲。每篇给判断依据和要付的代价，配重画的图和能跑的原创代码。十二篇目录：</p>
-<ul>
-<li>高并发（一）系统设计目标与容量度量</li>
-<li>高并发（二）架构分层与高可用、易扩展设计</li>
-<li>高并发（三）池化技术与主从分离</li>
-<li>高并发（四）分库分表与全局唯一 ID</li>
-<li>高并发（五）NoSQL 与缓存读写策略</li>
-<li>高并发（六）缓存高可用、穿透防护与静态加速</li>
-<li>高并发（七）消息队列削峰与投递语义</li>
-<li>高并发（八）服务化拆分与 RPC 调用链</li>
-<li>高并发（九）服务治理与流量入口设计</li>
-<li>高并发（十）可观测性、压测与配置管理</li>
-<li>高并发（十一）降级熔断与流量控制</li>
-<li>高并发（十二）信息流系统的推拉模式取舍</li>
-</ul>
-<p>有一句得放前面：这不是一张待办清单，不用全上。流量没到拐点就分库分表、上消息队列，复杂度是实打实的，收益常常是零。后面每篇都会写明「什么情况下别这么干」。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/04/24/%E9%AB%98%E5%B9%B6%E5%8F%91%EF%BC%88%E4%B8%80%EF%BC%89%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1%E7%9B%AE%E6%A0%87%E4%B8%8E%E5%AE%B9%E9%87%8F%E5%BA%A6%E9%87%8F/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/04/11/DDD%EF%BC%88%E5%8D%81%EF%BC%89%E5%AE%9E%E8%B7%B5%E6%80%BB%E7%BB%93%E2%80%94%E2%80%94%E8%BE%B9%E7%95%8C%E3%80%81%E6%BC%94%E8%BF%9B%E7%AD%96%E7%95%A5%E4%B8%8E%E5%88%86%E5%B8%83%E5%BC%8F%E8%AE%BE%E8%AE%A1/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/04/11/DDD%EF%BC%88%E5%8D%81%EF%BC%89%E5%AE%9E%E8%B7%B5%E6%80%BB%E7%BB%93%E2%80%94%E2%80%94%E8%BE%B9%E7%95%8C%E3%80%81%E6%BC%94%E8%BF%9B%E7%AD%96%E7%95%A5%E4%B8%8E%E5%88%86%E5%B8%83%E5%BC%8F%E8%AE%BE%E8%AE%A1/" class="post-title-link" itemprop="url">DDD（十）实践总结——边界、演进策略与分布式设计</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-04-11 14:39:01" itemprop="dateCreated datePublished" datetime="2023-04-11T14:39:01+08:00">2023-04-11</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">架构设计</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>6.3k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>6 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>把单体的事务写法原样搬进分布式环境，库存被扣穿只是时间问题。本篇汇总生产落地里最容易失守的几处判断，从一次超卖事故出发，给出服务化改造的固定顺序，以及分布式事务、幂等与对账的收敛手段。</p>
-<p>一次服务化上线后的大促，库存被扣穿了。原因不是流量超预估，而是一段沿用自单体的写法被原样搬进了分布式环境：</p>
-<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 反例：本地事务里套跨服务调用，超时重试无幂等</span></span><br><span class="line"><span class="meta">@Transactional</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">void</span> <span class="title function_">placeOrder</span><span class="params">(PlaceOrderCmd cmd)</span> &#123;</span><br><span class="line">    orderMapper.insert(toPO(cmd));                       <span class="comment">// 本地事务内写订单</span></span><br><span class="line">    stockClient.deduct(cmd.getSkuId(), cmd.getQty());   <span class="comment">// RPC，超时即重试</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-
-<p>网络抖动时这条链路分裂成两种不一致：订单写成功、扣减请求超时后重试，库存被扣两次；或者扣减成功、订单事务随后回滚，库存被永久占用。事后团队想用分布式事务框架兜底，把全局事务套在这条长链路上，大促时全局锁又把数据库拖垮。</p>
-<p>这类事故的根因不在选了哪个事务框架，而在三件事从未被定清楚：哪些数据必须同生共死，也就是边界；老代码按什么路径退出，也就是演进策略；跨边界失败后如何收敛，也就是分布式设计。三者缺一，补偿任务、对账脚本和半夜告警就会变成常态。</p>
-<p>分布式系统里的一致性，不是靠一个框架兜底，而是先把边界划对，再为跨边界的失败设计一条确定的收敛路径。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/04/11/DDD%EF%BC%88%E5%8D%81%EF%BC%89%E5%AE%9E%E8%B7%B5%E6%80%BB%E7%BB%93%E2%80%94%E2%80%94%E8%BE%B9%E7%95%8C%E3%80%81%E6%BC%94%E8%BF%9B%E7%AD%96%E7%95%A5%E4%B8%8E%E5%88%86%E5%B8%83%E5%BC%8F%E8%AE%BE%E8%AE%A1/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -1202,20 +1183,20 @@
       <div class="site-state-item site-state-posts">
           <a href="/archives/">
         
-          <span class="site-state-item-count">57</span>
+          <span class="site-state-item-count">60</span>
           <span class="site-state-item-name">日志</span>
         </a>
       </div>
       <div class="site-state-item site-state-categories">
             <a href="/categories/">
           
-        <span class="site-state-item-count">7</span>
+        <span class="site-state-item-count">8</span>
         <span class="site-state-item-name">分类</span></a>
       </div>
       <div class="site-state-item site-state-tags">
             <a href="/tags/">
           
-        <span class="site-state-item-count">56</span>
+        <span class="site-state-item-count">64</span>
         <span class="site-state-item-name">标签</span></a>
       </div>
   </nav>

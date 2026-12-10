@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="Java 做规则引擎：从选型、实现到 350 req&#x2F;s 上一篇的结论是”该换运行时了”。这篇记录换到 JVM 之后的落地细节：为什么是 JDK 17 + CEL 语义，四轮优化各自拿到多少，以及哪些”看起来该调”的参数其实不该动。  背景上一篇把问题逼到了同一堵墙上：分组全量传值把引擎从 IO 密集变成纯 CPU 密集之后，Python 单进程只能吃满一个核，四进程 + Nginx 的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Java 做规则引擎：从选型、实现到 350 req&#x2F;s">
+<meta property="og:url" content="https://xssdpgy.github.io/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="Java 做规则引擎：从选型、实现到 350 req&#x2F;s 上一篇的结论是”该换运行时了”。这篇记录换到 JVM 之后的落地细节：为什么是 JDK 17 + CEL 语义，四轮优化各自拿到多少，以及哪些”看起来该调”的参数其实不该动。  背景上一篇把问题逼到了同一堵墙上：分组全量传值把引擎从 IO 密集变成纯 CPU 密集之后，Python 单进程只能吃满一个核，四进程 + Nginx 的">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-%E5%BC%95%E6%93%8E%E8%80%97%E6%97%B6.png">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-RT.png">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-TPS.png">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-%E5%88%A4%E5%AE%9A%E5%90%9E%E5%90%90.png">
+<meta property="article:published_time" content="2026-12-10T13:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-10T13:30:00.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="规则引擎">
+<meta property="article:tag" content="性能优化">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-%E5%BC%95%E6%93%8E%E8%80%97%E6%97%B6.png">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Java 做规则引擎：从选型、实现到 350 req/s | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Java 做规则引擎：从选型、实现到 350 req/s
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-10 21:30:00" itemprop="dateCreated datePublished" datetime="2026-12-10T21:30:00+08:00">2026-12-10</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%8A%80%E6%9C%AF/" itemprop="url" rel="index"><span itemprop="name">技术</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.2k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h1 id="Java-做规则引擎：从选型、实现到-350-req-x2F-s"><a href="#Java-做规则引擎：从选型、实现到-350-req-x2F-s" class="headerlink" title="Java 做规则引擎：从选型、实现到 350 req&#x2F;s"></a>Java 做规则引擎：从选型、实现到 350 req&#x2F;s</h1><blockquote>
+<p>上一篇的结论是”该换运行时了”。这篇记录换到 JVM 之后的落地细节：为什么是 JDK 17 + CEL 语义，四轮优化各自拿到多少，以及哪些”看起来该调”的参数其实不该动。</p>
+</blockquote>
+<h2 id="背景"><a href="#背景" class="headerlink" title="背景"></a>背景</h2><p>上一篇把问题逼到了同一堵墙上：分组全量传值把引擎从 IO 密集变成纯 CPU 密集之后，Python 单进程只能吃满一个核，四进程 + Nginx 的天花板大约 40 req&#x2F;s。</p>
+<p>迁移到 Java 的目标不是”把 Python 逐行翻译一遍”，而是三件事：</p>
+<ul>
+<li><strong>语义逐条一致</strong>：三值结论、缺数判定、精确小数、日期语义，迁移前后 golden case 必须全过。</li>
+<li><strong>单机吞吐上一个台阶</strong>：不靠多进程堆叠，单实例多线程吃满多核。</li>
+<li><strong>保持接口形态</strong>：一次请求零上游调用，引擎侧只做计算。</li>
+</ul>
+<p>这篇文章分两部分：选型与实现形态，以及四轮优化的量化记录。</p>
+<hr>
+<h2 id="一、技术选型：JDK-17-CEL-语义"><a href="#一、技术选型：JDK-17-CEL-语义" class="headerlink" title="一、技术选型：JDK 17 + CEL 语义"></a>一、技术选型：JDK 17 + CEL 语义</h2><h3 id="1-1-硬约束：JDK-17"><a href="#1-1-硬约束：JDK-17" class="headerlink" title="1.1 硬约束：JDK 17"></a>1.1 硬约束：JDK 17</h3><p>部署环境是 JDK 17+，所以整个工程按 <code>--release 17</code> 编译，产物的 class 文件 major version 是 61。任何 21 才有的语法都不能落地：虚拟线程、<code>StructuredTaskScope</code>、<code>SequencedCollection</code>、record pattern，一个都不用。</p>
+<p>这条约束直接决定了并发模型——不能上虚拟线程，只能老老实实用平台线程 + 有界队列。不过后面压测也证明，在这个场景里这不算损失：瓶颈从来不在线程数量。</p>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">properties</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">maven.compiler.release</span>&gt;</span>17<span class="tag">&lt;/<span class="name">maven.compiler.release</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">properties</span>&gt;</span></span><br><span class="line"></span><br><span class="line"><span class="tag">&lt;<span class="name">plugin</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>maven-compiler-plugin<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">configuration</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">release</span>&gt;</span>17<span class="tag">&lt;/<span class="name">release</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">configuration</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">plugin</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<p>框架选 Spring Boot 3.2，内置 Tomcat。线程数默认按 <code>max(16, CPU×4)</code> 自适应（16 核机器 &#x3D; 64），最大连接 8192、accept 队列 512，再加一个在途请求上限（默认 256）做背压。JSON 用 Jackson，缓存用 Caffeine。</p>
+<h3 id="1-2-CEL：保留语义，而不是保留实现"><a href="#1-2-CEL：保留语义，而不是保留实现" class="headerlink" title="1.2 CEL：保留语义，而不是保留实现"></a>1.2 CEL：保留语义，而不是保留实现</h3><p>上一篇我写过”Java 侧可以直接对接 <code>cel-java</code>，规则语义不用重写”。实际落地时做了一个不同、但范围更窄的选择：<strong>保留 CEL 的语义契约，用自研解释器执行。</strong></p>
+<p>结论先放在这里：工程里没有引入 <code>cel-java</code>，判定内核是”中文 DSL → 受限 AST → 解释器”。</p>
+<p>三条理由：</p>
+<ol>
+<li><strong>叶子算子太小，框架开销反而成了主项。</strong> 我们编译出来的算子几乎都是 <code>a == b</code>、<code>a in b</code>、<code>a + b</code> 这种形态，真正”复杂表达式”很少。而 CEL 每次求值都要做一遍类型包装、变量绑定（activation）容器构造。Python 里 <code>celpy</code> 这套开销实测约 100 µs&#x2F;次；Java 上低两三个数量级，但相对我们需要的”微秒级叶子运算”仍然是主体。<strong>问题规模小到框架本身变成了最大成本项。</strong></li>
+<li><strong>需要的领域语义超出 CEL 原生表达。</strong> 三值逻辑（成立 &#x2F; 不成立 &#x2F; 未知）、”缺数据”必须和”数据为 false”区分、每条判定要能回流结构化证据、金额必须精确十进制。CEL 有 error &#x2F; unknown，但要映射成我们的三值 + 逐条可解释，还得在外面包一层领域编排；包完之后，CEL 只剩下最薄的一层。</li>
+<li><strong>零额外运行时依赖，编译期完全可控。</strong> 表达式来自业务配置，解析器自己就是安全边界：白名单算子、无 IO、无反射、无副作用，长度 &#x2F; 深度 &#x2F; 步数都有限额。自己写解析器，限额和错误定位都在手里。</li>
+</ol>
+<p>方向并没有变：<strong>我们守的是 CEL 的语义契约</strong>——非图灵完备、强类型、无副作用、表达式可移植；换的只是执行方式。如果哪天规则形态变成”业务自己写长表达式、要函数和宏”，那么 <code>cel-java</code> 会是更合适的选择。选型的关键不是哪个库更快，而是<strong>表达式复杂度</strong>落在哪个量级：</p>
+<table>
+<thead>
+<tr>
+<th>表达式形态</th>
+<th>更合适的选择</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>大量极小的叶子表达式 + 领域编排</td>
+<td>自研 AST 解释器</td>
+</tr>
+<tr>
+<td>业务可写长表达式、函数、宏</td>
+<td><code>cel-java</code> 等成熟实现</td>
+</tr>
+</tbody></table>
+<h3 id="1-3-落地形态"><a href="#1-3-落地形态" class="headerlink" title="1.3 落地形态"></a>1.3 落地形态</h3><p>处理链路和 Python 版保持一致，六个阶段：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">① 接收请求       subject + instances + relations，≤1000 对象 / ≤1MiB</span><br><span class="line">② Schema 与规则   属性类型、规则编译，均走缓存</span><br><span class="line">③ 事实装配       按 ref 建索引，关联对象挂到集合</span><br><span class="line">④ 逐对象判定     三值逻辑，叶子算子解释执行</span><br><span class="line">⑤ 结果汇总       results / summaries / metrics</span><br><span class="line">⑥ 返回调用方     brief=true 仅回定位字段</span><br></pre></td></tr></table></figure>
+
+<p>编译期限额（对外可引用）：</p>
+<table>
+<thead>
+<tr>
+<th>限额</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单条表达式 &#x2F; 判定条件</td>
+<td>≤ 4096 字符</td>
+</tr>
+<tr>
+<td>单张判断表</td>
+<td>≤ 80 项</td>
+</tr>
+<tr>
+<td>求值深度</td>
+<td>≤ 20</td>
+</tr>
+<tr>
+<td>单次求值步数</td>
+<td>≤ 512</td>
+</tr>
+<tr>
+<td>解析器嵌套深度</td>
+<td>≤ 32</td>
+</tr>
+<tr>
+<td>判断表行数</td>
+<td>&gt; 200 拒绝</td>
+</tr>
+<tr>
+<td>关系路径</td>
+<td>≤ 4 跳</td>
+</tr>
+<tr>
+<td>单请求对象数</td>
+<td>≤ 1000</td>
+</tr>
+</tbody></table>
+<p>数值统一用 <code>BigDecimal</code> + <code>MathContext(28)</code>，布尔值参与算术直接报错；日期接受 date &#x2F; datetime 两种形态，跨类型比较失败按”不适用”返回而不是抛错。三值结论对外映射为：成立 → violation、不成立 → pass、未知 → not_applicable，另有 not_admitted &#x2F; error 两种非判定状态。</p>
+<hr>
+<h2 id="二、优化步骤与各阶段效果量化"><a href="#二、优化步骤与各阶段效果量化" class="headerlink" title="二、优化步骤与各阶段效果量化"></a>二、优化步骤与各阶段效果量化</h2><h3 id="2-1-压测口径"><a href="#2-1-压测口径" class="headerlink" title="2.1 压测口径"></a>2.1 压测口径</h3><p>先固定口径，否则后面的数字没有意义：</p>
+<ul>
+<li><strong>负载</strong>：100 并发、持续 30s，<strong>每个请求</strong> 300 个对象 × 3 条规则（900 条判定），<code>brief=true</code>，分组全量传值。</li>
+<li><strong>环境</strong>：压测机和引擎<strong>同机</strong>（16 核）。这决定了所有绝对值的噪声水平。</li>
+<li><strong>统计</strong>：只统计业务请求样本，剔除 setup &#x2F; warmup 线程组里 30–55s 的长样本。</li>
+<li><strong>重复</strong>：每个变体跑两轮，取第二轮热态；同一时段再用默认配置跑一次对照。</li>
+</ul>
+<p>把负载换算成计算量，才看得出这个量级意味着什么：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th align="right">值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>每请求对象数</td>
+<td align="right">300</td>
+</tr>
+<tr>
+<td>每对象规则数</td>
+<td align="right">3</td>
+</tr>
+<tr>
+<td><strong>每请求判定数</strong></td>
+<td align="right"><strong>900 条</strong></td>
+</tr>
+<tr>
+<td>单轮请求数（30s）</td>
+<td align="right">约 0.7–1.0 万</td>
+</tr>
+<tr>
+<td>单轮判定数</td>
+<td align="right">约 600–900 万</td>
+</tr>
+</tbody></table>
+<p>也就是说，后面的吞吐数字乘 900 才是判定吞吐：基线 245 req&#x2F;s ≈ <strong>22 万条判定&#x2F;秒</strong>，热态 330–350 req&#x2F;s ≈ <strong>30–32 万条判定&#x2F;秒</strong>。单轮 30s 要跑掉六百到九百万条判定，分配和 GC 的压力正来自这个量级。</p>
+<p>为什么强调最后两条，2.5 会给出答案：同机压测的绝对值会随时段漂移，<strong>只有同窗口对照才可比</strong>。</p>
+<h3 id="2-2-基线画像与热点"><a href="#2-2-基线画像与热点" class="headerlink" title="2.2 基线画像与热点"></a>2.2 基线画像与热点</h3><p>优化前第一版：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th align="right">值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>吞吐</td>
+<td align="right">245.4 req&#x2F;s</td>
+</tr>
+<tr>
+<td>P50</td>
+<td align="right">312 ms</td>
+</tr>
+<tr>
+<td>P95</td>
+<td align="right">703 ms</td>
+</tr>
+<tr>
+<td>P99</td>
+<td align="right">981 ms</td>
+</tr>
+<tr>
+<td>引擎侧 total_ms P50</td>
+<td align="right">173 ms</td>
+</tr>
+<tr>
+<td>判定吞吐（900 条&#x2F;请求）</td>
+<td align="right">≈ 22.1 万条&#x2F;s</td>
+</tr>
+<tr>
+<td>摊到每条判定的引擎耗时</td>
+<td align="right">≈ 0.19 ms</td>
+</tr>
+</tbody></table>
+<p>先做一次 JFR 采样，热点非常集中：</p>
+<table>
+<thead>
+<tr>
+<th>热点</th>
+<th align="right">占比</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>HashMap.getNode</code></td>
+<td align="right">18.56%</td>
+</tr>
+<tr>
+<td>判定主循环 <code>execute</code></td>
+<td align="right">9.47%</td>
+</tr>
+<tr>
+<td><code>HashMap.putVal</code></td>
+<td align="right">8.52%</td>
+</tr>
+<tr>
+<td>JSON 序列化 <code>MapSerializer</code></td>
+<td align="right">3.79%</td>
+</tr>
+<tr>
+<td>正则（引用占位符替换）</td>
+<td align="right">~4.7%</td>
+</tr>
+</tbody></table>
+<p>分配侧更能说明问题：<code>LinkedHashMap$Entry</code> 21.58%、<code>HashMap$Node[]</code> 11.64%、<code>LinkedHashMap</code> 10.91%、<code>Object[]</code> 7.16%。Young GC 大约 1 次&#x2F;秒，单次 30–55 ms。</p>
+<p>这个画像指向两件事：</p>
+<ul>
+<li><strong>Map 是主要矛盾</strong>：不是”算得慢”，而是”每次请求都在重建一堆 Map”。</li>
+<li><strong>GC 是分配的影子</strong>：先别动 GC 参数，先看谁在疯狂分配。</li>
+</ul>
+<p>据此排四轮：短路不必要的渲染（P0）→ 消掉重复转换与拷贝（P1）→ 换缓存实现（P2）→ 参数扫描验证（P3）。</p>
+<h3 id="2-3-P0：brief-短路-依据预编译"><a href="#2-3-P0：brief-短路-依据预编译" class="headerlink" title="2.3 P0：brief 短路 + 依据预编译"></a>2.3 P0：brief 短路 + 依据预编译</h3><p>三处改动：</p>
+<ol>
+<li><strong>brief 短路</strong>：<code>brief=true</code> 时只回定位字段，跳过描述渲染、依据明细、证据拼装、检查项列表。</li>
+<li><strong>依据预编译</strong>：每条规则的描述 &#x2F; 依据模板在规则编译阶段就解析成结构，跟着编译结果一起缓存，不再每个对象重新解析一遍。</li>
+<li><strong>判定器采集开关</strong>：<code>explain=false</code> 时判定器不构造检查项和证据。这里用了个小技巧——<code>CheckList</code> 继承 <code>ArrayList</code> 并把 <code>add</code> 覆写成空操作，这样判定逻辑里所有 <code>add</code> 调用点都不用加 <code>if</code>，代价是一次虚调用，省掉的是每个对象几百个短生命周期对象。</li>
+</ol>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// explain=false 时，采集动作退化为空操作，调用点无需分支</span></span><br><span class="line"><span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">class</span> <span class="title class_">CheckList</span> <span class="keyword">extends</span> <span class="title class_">ArrayList</span>&lt;Object[]&gt; &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">boolean</span> enabled;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">boolean</span> <span class="title function_">add</span><span class="params">(Object[] item)</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> enabled &amp;&amp; <span class="built_in">super</span>.add(item);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>效果：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th align="right">基线</th>
+<th align="right">P0</th>
+<th align="right">变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>吞吐</td>
+<td align="right">245.4</td>
+<td align="right">263.8</td>
+<td align="right"><strong>+7.5%</strong></td>
+</tr>
+<tr>
+<td>P50</td>
+<td align="right">312</td>
+<td align="right">275</td>
+<td align="right">-37 ms</td>
+</tr>
+<tr>
+<td>P95</td>
+<td align="right">703</td>
+<td align="right">647</td>
+<td align="right">-56 ms</td>
+</tr>
+<tr>
+<td>P99</td>
+<td align="right">981</td>
+<td align="right">951</td>
+<td align="right">-30 ms</td>
+</tr>
+<tr>
+<td>引擎侧 P50</td>
+<td align="right">173</td>
+<td align="right">166</td>
+<td align="right">-7 ms</td>
+</tr>
+</tbody></table>
+<p><strong>低于预期。</strong> 复盘原因很清楚：</p>
+<ul>
+<li>这轮压测用的规则本身没有描述字段，短路没东西可省；真实规则带长描述时，收益会明显大得多。</li>
+<li>压测机和引擎同机，压测线程本身在抢核，引擎侧省下的 CPU 有一部分被压测端吃掉了。</li>
+</ul>
+<h3 id="2-4-P1：消掉三重转换和一次深拷贝"><a href="#2-4-P1：消掉三重转换和一次深拷贝" class="headerlink" title="2.4 P1：消掉三重转换和一次深拷贝"></a>2.4 P1：消掉三重转换和一次深拷贝</h3><p>JFR 里那一大片 HashMap 热点，根因是分组输入在装配时做了三件重复的事：每个节点把 <code>ObjectNode</code> 转成 <code>Map</code>、每个对象整体深拷贝一次、每次取属性再转一遍。</p>
+<p>改法三条：</p>
+<ol>
+<li><strong>节点属性只转一次并记住</strong>：按 <code>ref</code> 懒转换 + 缓存 Map，同一对象只转一次。</li>
+<li><strong>去掉深拷贝</strong>：对象里的 <code>properties</code> 直接共享节点自己的 <code>ObjectNode</code>（已确认全链路无写入方），不再 <code>deepCopy</code>。</li>
+<li><strong>行视图按需构造</strong>：只在需要遍历时构造，构造时用共享属性做浅拷贝。</li>
+</ol>
+<p>核心是把”每次重建”变成”每个对象只建一次”：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> <span class="keyword">final</span> Map&lt;String, Map&lt;String, Object&gt;&gt; propertyMaps = <span class="keyword">new</span> <span class="title class_">HashMap</span>&lt;&gt;();</span><br><span class="line"></span><br><span class="line"><span class="keyword">private</span> Map&lt;String, Object&gt; <span class="title function_">properties</span><span class="params">(String ref)</span> &#123;</span><br><span class="line">    <span class="keyword">return</span> propertyMaps.computeIfAbsent(ref,</span><br><span class="line">            key -&gt; Json.map(nodes.get(key).properties()));</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 装配时共享，而不是拷贝</span></span><br><span class="line">copy.set(<span class="string">&quot;properties&quot;</span>, node.properties());</span><br></pre></td></tr></table></figure>
+
+<p>语义安全做了核对：<code>Json.map(ObjectNode)</code> 和原来”先转 Tree 再转 Map”在数值类型、字段顺序上完全一致；全工程没有任何地方写入 <code>properties</code>，共享是安全的；<code>cache.enabled=false</code> 时仍然完全旁路。这些都有单测和 golden case 兜住。</p>
+<p>效果：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th align="right">P0</th>
+<th align="right">P1</th>
+<th align="right">变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>吞吐</td>
+<td align="right">263.8</td>
+<td align="right">287.4</td>
+<td align="right"><strong>+8.9%</strong></td>
+</tr>
+<tr>
+<td>P50</td>
+<td align="right">275</td>
+<td align="right">253–269</td>
+<td align="right">约 -10 ms</td>
+</tr>
+<tr>
+<td>P95</td>
+<td align="right">647</td>
+<td align="right">588–629</td>
+<td align="right">约 -40 ms</td>
+</tr>
+<tr>
+<td>P99</td>
+<td align="right">951</td>
+<td align="right">758–993</td>
+<td align="right">尾部下移，最好一轮 -193 ms</td>
+</tr>
+<tr>
+<td>引擎侧 P50</td>
+<td align="right">166</td>
+<td align="right">151</td>
+<td align="right">-15 ms</td>
+</tr>
+</tbody></table>
+<p>这是四轮里”单位改动收益”最高的一轮：没加任何依赖，只是把重复劳动删掉了。</p>
+<h3 id="2-5-P2：手写缓存换成-Caffeine"><a href="#2-5-P2：手写缓存换成-Caffeine" class="headerlink" title="2.5 P2：手写缓存换成 Caffeine"></a>2.5 P2：手写缓存换成 Caffeine</h3><p>原来的两层缓存是手写 <code>ConcurrentHashMap</code>：过期靠时间戳判断，容量超了直接 <code>clear()</code> 整个 Map。两个问题：</p>
+<ul>
+<li><strong>清理是全清</strong>：命中率在清理瞬间掉到 0，然后所有请求一起去打上游。</li>
+<li><strong>并发未命中会重复加载</strong>：冷启动或过期瞬间，同一个 key 会被多个线程同时加载。</li>
+</ul>
+<p>换成 Caffeine：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">this</span>.schemaCache = Caffeine.newBuilder()</span><br><span class="line">        .expireAfterWrite(Duration.ofSeconds(properties.cache().schemaTtlSeconds()))</span><br><span class="line">        .maximumSize(maxEntries)</span><br><span class="line">        .build();</span><br><span class="line"></span><br><span class="line"><span class="comment">// get 在并发未命中时对同一 key 只加载一次</span></span><br><span class="line"><span class="type">SchemaEntry</span> <span class="variable">entry</span> <span class="operator">=</span> schemaCache.get(ontology.base(), base -&gt; &#123;</span><br><span class="line">    <span class="type">JsonNode</span> <span class="variable">payload</span> <span class="operator">=</span> ontology.call(<span class="string">&quot;/schema&quot;</span>, <span class="literal">null</span>);</span><br><span class="line">    <span class="keyword">return</span> <span class="keyword">new</span> <span class="title class_">SchemaEntry</span>(<span class="keyword">new</span> <span class="title class_">Schema</span>(payload), fingerprint(payload));</span><br><span class="line">&#125;);</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>Schema 缓存用 <code>get(key, loader)</code>，天然 single-flight。</li>
+<li>规则缓存 value 存”编译结果或错误字符串”，<strong>确定性失败也缓存</strong>，避免重复回源重试。</li>
+<li>淘汰改成按容量淘汰（<code>maximumSize</code>，默认 2000），不再全清。</li>
+</ul>
+<p>效果：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th align="right">P1</th>
+<th align="right">P2（冷启）</th>
+<th align="right">P2（热态两轮）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>吞吐</td>
+<td align="right">287.4</td>
+<td align="right">306.9</td>
+<td align="right"><strong>352.5 &#x2F; 332.7</strong></td>
+</tr>
+<tr>
+<td>P50</td>
+<td align="right">253–269</td>
+<td align="right">—</td>
+<td align="right">202</td>
+</tr>
+<tr>
+<td>P95</td>
+<td align="right">588–629</td>
+<td align="right">—</td>
+<td align="right">510 &#x2F; 582</td>
+</tr>
+<tr>
+<td>P99</td>
+<td align="right">758–993</td>
+<td align="right">—</td>
+<td align="right">727 &#x2F; 859</td>
+</tr>
+<tr>
+<td>引擎侧 P50</td>
+<td align="right">151</td>
+<td align="right">—</td>
+<td align="right"><strong>104</strong></td>
+</tr>
+</tbody></table>
+<p>这里必须给一个诚实的注脚：同一时间段用默认配置再跑一次对照，得到 <strong>317.2 req&#x2F;s</strong>。也就是说机器存在时段性漂移，Caffeine 的真实增益大约在 **+8% ~ +18%**，不能简单拿 352.5 去减 287.4。相对指标更可信：P50 从约 260 降到约 200，引擎侧 P50 从 151 降到 104。</p>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-%E5%BC%95%E6%93%8E%E8%80%97%E6%97%B6.png" alt="引擎侧耗时：单请求 total_ms 的 P50，以及摊到每条判定的耗时"></p>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-RT.png" alt="各阶段响应时间 P50 / P95 / P99"></p>
+<h3 id="2-6-P3：参数扫描，结论是”别动”"><a href="#2-6-P3：参数扫描，结论是”别动”" class="headerlink" title="2.6 P3：参数扫描，结论是”别动”"></a>2.6 P3：参数扫描，结论是”别动”</h3><p>到这一步最容易犯的错，是”再调几个参数试试”。我们用同窗口对照把常见旋钮扫了一遍：</p>
+<table>
+<thead>
+<tr>
+<th>变体</th>
+<th align="right">吞吐</th>
+<th align="right">P99</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>默认（Tomcat 64 线程）</td>
+<td align="right"><strong>317.2</strong></td>
+<td align="right">—</td>
+<td>基准</td>
+</tr>
+<tr>
+<td>Tomcat 32 线程</td>
+<td align="right">299.5</td>
+<td align="right">—</td>
+<td>更差</td>
+</tr>
+<tr>
+<td>Tomcat 160 线程</td>
+<td align="right">297.4</td>
+<td align="right">1267 ms</td>
+<td>更差，尾部明显恶化</td>
+</tr>
+<tr>
+<td>ParallelGC + <code>-Xms8g -Xmx8g</code></td>
+<td align="right">321.2</td>
+<td align="right">—</td>
+<td>误差内，P50 更差</td>
+</tr>
+<tr>
+<td>调大取数线程 <code>fetch-workers</code></td>
+<td align="right">—</td>
+<td align="right">—</td>
+<td>本路径完全不参与</td>
+</tr>
+</tbody></table>
+<p>几点说明：</p>
+<ul>
+<li><strong>线程数不是越多越好。</strong> 64 → 160 吞吐反而降、P99 涨到 1.2s：线程多了之后上下文切换和锁竞争上升，而每个请求本来就是 CPU 密集、没有阻塞点，多出来的线程只是排队。</li>
+<li><strong>GC 不是瓶颈就别动 GC。</strong> 在 ParallelGC + 8g 的对照运行里，240s 内 59 次 Young GC，平均 20.1 ms、最大 32 ms，累计 1.19s，占 wall time 约 **0.5%**；单次回收 2636M → 116M，对应约 650MB&#x2F;s 的分配速率。只占 0.5% 的东西，调它没有意义——真正的减负在 2.4 里已经把分配降下来了。</li>
+<li><strong><code>fetch-workers</code> 根本没被执行到。</strong> 分组全量传值之后取数计划为空，这条路径在压测里不参与，调它只是心理安慰。</li>
+</ul>
+<hr>
+<h2 id="三、总结"><a href="#三、总结" class="headerlink" title="三、总结"></a>三、总结</h2><p>把四轮串起来：</p>
+<table>
+<thead>
+<tr>
+<th>轮次</th>
+<th>动作</th>
+<th align="right">吞吐</th>
+<th align="right">判定吞吐</th>
+<th>关键指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>基线</td>
+<td>—</td>
+<td align="right">245.4</td>
+<td align="right">22.1 万条&#x2F;s</td>
+<td>P50 312 &#x2F; P99 981 &#x2F; 引擎 P50 173 &#x2F; 单条 0.19 ms</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>brief 短路 + 依据预编译 + 采集开关</td>
+<td align="right">263.8（+7.5%）</td>
+<td align="right">23.7 万条&#x2F;s</td>
+<td>P50 275 &#x2F; 单条 0.18 ms</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>消掉三重转换与深拷贝</td>
+<td align="right">287.4（+8.9%）</td>
+<td align="right">25.9 万条&#x2F;s</td>
+<td>引擎 P50 151 &#x2F; 单条 0.17 ms</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>Caffeine 替换手写缓存</td>
+<td align="right">306.9 → 332.7~352.5（热态）</td>
+<td align="right">27.6 → 29.9~31.7 万条&#x2F;s</td>
+<td>引擎 P50 104 &#x2F; 单条 0.12 ms</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>线程 &#x2F; GC &#x2F; 取数参数扫描</td>
+<td align="right">无正收益</td>
+<td align="right">—</td>
+<td>保持默认</td>
+</tr>
+</tbody></table>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-TPS.png" alt="各阶段吞吐变化（TPS）"></p>
+<p>从 245 到热态 330–350 req&#x2F;s，大约 **+35% ~ +40%**；换成判定吞吐是 <strong>22 万 → 30–32 万条&#x2F;秒</strong>，单条判定的引擎耗时从 0.19 ms 压到 0.12 ms。对比 Python 单进程的 9 req&#x2F;s、四进程的 40.5 req&#x2F;s，那一整个数量级的差距来自运行时模型，不是调参调出来的。</p>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E4%BC%98%E5%8C%96-%E5%88%A4%E5%AE%9A%E5%90%9E%E5%90%90.png" alt="判定吞吐：TPS × 900"></p>
+<p>几条这次真正有用的经验：</p>
+<ol>
+<li><strong>先量化，再改。</strong> JFR 里 18.56% 的 <code>HashMap.getNode</code> 直接指向了 P1；如果凭直觉先去调线程池，大概率原地打转。</li>
+<li><strong>短路的收益取决于数据形态。</strong> brief 短路在”规则没有描述字段”时几乎无收益，同样的改动放到有长描述的规则上会完全不同。优化项要拿真实数据验证，不能拿”理论上少做了 N 件事”当结论。</li>
+<li><strong>同机压测必须做同窗口对照。</strong> 同一份配置在不同时段能差 10% 以上，跨时段比绝对值会得出错误结论。</li>
+<li><strong>缓存淘汰不要全清。</strong> <code>size() &gt; max → clear()</code> 看似简单，实际是把命中率周期性打回 0，还会制造上游尖峰。按容量淘汰 + single-flight，成本和收益都很清楚。</li>
+<li><strong>GC 只在它成为瓶颈时才值得调。</strong> 0.5% 的占比，任何调参都是在噪声里找信号；真正的减负是减少分配。</li>
+<li><strong>并发模型由部署环境决定。</strong> JDK 17 没有虚拟线程，但在这种”纯 CPU、无阻塞”的负载下，64 个平台线程已经够用，160 个反而更差。<strong>能上虚拟线程，不等于需要虚拟线程。</strong></li>
+</ol>
+<p><strong>最后一句。</strong> 上一篇的结论是”密集计算别用 Python”，这一篇补上后半句：<strong>换到 JVM 只是把天花板抬高；真正把吞吐从 245 推到 350 的，是三轮”少做无用功”——少渲染、少转换、少重建。</strong> 运行时决定上限，代码决定你能在限额之内跑多近。</p>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/" title="Java 做规则引擎：从选型、实现到 350 req&#x2F;s">https://xssdpgy.github.io/2026/12/10/Java 做规则引擎：从选型、实现到 350 RPS/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E/" rel="tag"># 规则引擎</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" rel="tag"># 性能优化</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/" rel="prev" title="Python 做规则引擎：从选型、实现到撞上 GIL">
+      <i class="fa fa-chevron-left"></i> Python 做规则引擎：从选型、实现到撞上 GIL
+    </a></div>
+      <div class="post-nav-item"></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Java-%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0-350-req-x2F-s"><span class="nav-text">Java 做规则引擎：从选型、实现到 350 req&#x2F;s</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%83%8C%E6%99%AF"><span class="nav-text">背景</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E6%8A%80%E6%9C%AF%E9%80%89%E5%9E%8B%EF%BC%9AJDK-17-CEL-%E8%AF%AD%E4%B9%89"><span class="nav-text">一、技术选型：JDK 17 + CEL 语义</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-1-%E7%A1%AC%E7%BA%A6%E6%9D%9F%EF%BC%9AJDK-17"><span class="nav-text">1.1 硬约束：JDK 17</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-2-CEL%EF%BC%9A%E4%BF%9D%E7%95%99%E8%AF%AD%E4%B9%89%EF%BC%8C%E8%80%8C%E4%B8%8D%E6%98%AF%E4%BF%9D%E7%95%99%E5%AE%9E%E7%8E%B0"><span class="nav-text">1.2 CEL：保留语义，而不是保留实现</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-3-%E8%90%BD%E5%9C%B0%E5%BD%A2%E6%80%81"><span class="nav-text">1.3 落地形态</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%BC%98%E5%8C%96%E6%AD%A5%E9%AA%A4%E4%B8%8E%E5%90%84%E9%98%B6%E6%AE%B5%E6%95%88%E6%9E%9C%E9%87%8F%E5%8C%96"><span class="nav-text">二、优化步骤与各阶段效果量化</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%8E%8B%E6%B5%8B%E5%8F%A3%E5%BE%84"><span class="nav-text">2.1 压测口径</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E5%9F%BA%E7%BA%BF%E7%94%BB%E5%83%8F%E4%B8%8E%E7%83%AD%E7%82%B9"><span class="nav-text">2.2 基线画像与热点</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-P0%EF%BC%9Abrief-%E7%9F%AD%E8%B7%AF-%E4%BE%9D%E6%8D%AE%E9%A2%84%E7%BC%96%E8%AF%91"><span class="nav-text">2.3 P0：brief 短路 + 依据预编译</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-P1%EF%BC%9A%E6%B6%88%E6%8E%89%E4%B8%89%E9%87%8D%E8%BD%AC%E6%8D%A2%E5%92%8C%E4%B8%80%E6%AC%A1%E6%B7%B1%E6%8B%B7%E8%B4%9D"><span class="nav-text">2.4 P1：消掉三重转换和一次深拷贝</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-5-P2%EF%BC%9A%E6%89%8B%E5%86%99%E7%BC%93%E5%AD%98%E6%8D%A2%E6%88%90-Caffeine"><span class="nav-text">2.5 P2：手写缓存换成 Caffeine</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-6-P3%EF%BC%9A%E5%8F%82%E6%95%B0%E6%89%AB%E6%8F%8F%EF%BC%8C%E7%BB%93%E8%AE%BA%E6%98%AF%E2%80%9D%E5%88%AB%E5%8A%A8%E2%80%9D"><span class="nav-text">2.6 P3：参数扫描，结论是”别动”</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%80%BB%E7%BB%93"><span class="nav-text">三、总结</span></a></li></ol></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">60</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">64</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : '58f9e69fa74bb79dce2382b831cb7b2e',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

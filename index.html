@@ -197,6 +197,290 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/" class="post-title-link" itemprop="url">Java 做规则引擎：从选型、实现到 350 req/s</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-10 21:30:00" itemprop="dateCreated datePublished" datetime="2026-12-10T21:30:00+08:00">2026-12-10</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%8A%80%E6%9C%AF/" itemprop="url" rel="index"><span itemprop="name">技术</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.2k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h1 id="Java-做规则引擎：从选型、实现到-350-req-x2F-s"><a href="#Java-做规则引擎：从选型、实现到-350-req-x2F-s" class="headerlink" title="Java 做规则引擎：从选型、实现到 350 req&#x2F;s"></a>Java 做规则引擎：从选型、实现到 350 req&#x2F;s</h1><blockquote>
+<p>上一篇的结论是”该换运行时了”。这篇记录换到 JVM 之后的落地细节：为什么是 JDK 17 + CEL 语义，四轮优化各自拿到多少，以及哪些”看起来该调”的参数其实不该动。</p>
+</blockquote>
+<h2 id="背景"><a href="#背景" class="headerlink" title="背景"></a>背景</h2><p>上一篇把问题逼到了同一堵墙上：分组全量传值把引擎从 IO 密集变成纯 CPU 密集之后，Python 单进程只能吃满一个核，四进程 + Nginx 的天花板大约 40 req&#x2F;s。</p>
+<p>迁移到 Java 的目标不是”把 Python 逐行翻译一遍”，而是三件事：</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/" class="post-title-link" itemprop="url">Python 做规则引擎：从选型、实现到撞上 GIL</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-09 22:45:29" itemprop="dateCreated datePublished" datetime="2026-12-09T22:45:29+08:00">2026-12-09</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%8A%80%E6%9C%AF/" itemprop="url" rel="index"><span itemprop="name">技术</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.9k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h1 id="Python-做规则引擎：从选型、实现到撞上-GIL"><a href="#Python-做规则引擎：从选型、实现到撞上-GIL" class="headerlink" title="Python 做规则引擎：从选型、实现到撞上 GIL"></a>Python 做规则引擎：从选型、实现到撞上 GIL</h1><blockquote>
+<p>一次真实的技术选型复盘：为什么一开始用 Python + CEL 写决策引擎，几轮压测后性能卡在哪里，以及为什么最后决定换 Java。</p>
+</blockquote>
+<h2 id="背景"><a href="#背景" class="headerlink" title="背景"></a>背景</h2><p>我们要做一个通用的规则决策引擎：业务把「对象 + 规则」丢进来，引擎逐条判定，返回命中 &#x2F; 未命中 &#x2F; 不适用三种结论，并给出可解释的依据。</p>
+<p>它有几个硬约束：</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/" class="post-title-link" itemprop="url">分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-03-31 22:47:07" itemprop="dateCreated datePublished" datetime="2024-03-31T22:47:07+08:00">2024-03-31</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5.5k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>做分布式系统，绕不开一个让人头疼的选择：网络会出问题，节点间消息会丢、会延迟，这时候系统该继续对外服务，还是先保证各节点数据对得上？两种都要，往往顾此失彼。很多人凭经验选，说不清依据，换一个业务场景又得重新试一遍。</p>
+<p>CAP 给出的是一个能拿来套的判断框架。它把分布式系统的特性抽象成一致性、可用性、分区容错性三个指标，告诉你哪些能同时拿到、哪些必须取舍。ACID 和 BASE 站在取舍的两端：一个把强一致推到极致，一个用最终一致换高可用。三者摆在一起，构成一张完整的坐标图，供不同数据各自定位。</p>
+<p>这篇先把三个指标的确切含义讲清楚，尤其是容易被误解的「CAP 三选二」；再看 ACID 用二阶段提交和 TCC 实现强一致的代价， BASE 用四个手段实现基本可用、用几种修复方式收敛到最终一致。这些概念是后面所有协议的地基，Paxos、Raft 解决的是同一类取舍下的具体问题。</p>
+<p>整个系列六篇，按下面的顺序展开：</p>
+<ul>
+<li>分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标</li>
+<li>分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步</li>
+<li>分布式协议（三）Raft——选主、日志复制与成员变更</li>
+<li>分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法</li>
+<li>分布式协议（五）ZAB——操作顺序性怎么保证</li>
+<li>分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗</li>
+</ul>
+<p>不必从头顺着读，哪篇的问题眼下更急，就从哪篇开始。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
     <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/03/29/MySQL%EF%BC%88%E5%85%AB%EF%BC%89%E6%95%B0%E6%8D%AE%E5%AE%89%E5%85%A8%E4%B8%8E%E8%AF%AF%E5%88%A0%E6%81%A2%E5%A4%8D/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -809,285 +1093,6 @@
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/12/08/MySQL%EF%BC%88%E4%B8%80%EF%BC%89SQL%20%E6%89%A7%E8%A1%8C%E9%93%BE%E8%B7%AF%E4%B8%8E%E6%97%A5%E5%BF%97%E7%B3%BB%E7%BB%9F/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/12/08/MySQL%EF%BC%88%E4%B8%80%EF%BC%89SQL%20%E6%89%A7%E8%A1%8C%E9%93%BE%E8%B7%AF%E4%B8%8E%E6%97%A5%E5%BF%97%E7%B3%BB%E7%BB%9F/" class="post-title-link" itemprop="url">MySQL（一）SQL 执行链路与日志系统</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-12-08 21:34:12" itemprop="dateCreated datePublished" datetime="2023-12-08T21:34:12+08:00">2023-12-08</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>5.3k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>5 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>写了几年业务，SQL 大多能写对，但一条语句发进去之后在 MySQL 内部走过哪些地方，很多人说不太清。平时这层盲区没什么影响，语句返回结果正确就够了。等到碰上慢查询、锁等待，或者一次异常重启后发现数据对不上，缺了这层认识就容易靠猜——加个索引试试，重启一下看看。</p>
-<p>这篇从两条最简单的语句入手。一条查询，看它从连接器到执行器经过哪些模块；一条更新，看它比查询多出来的两份日志，以及这两份日志怎么配合，才能让重启后的数据还对得上。链路走通之后，后面讲索引、锁、事务时提到的很多判断才有落点。</p>
-<p>整个系列八篇，按下面的顺序展开：</p>
-<ul>
-<li>MySQL（一）SQL 执行链路与日志系统</li>
-<li>MySQL（二）事务隔离与 MVCC</li>
-<li>MySQL（三）索引——结构与设计取舍</li>
-<li>MySQL（四）锁机制——表锁、行锁与间隙锁</li>
-<li>MySQL（五）优化器与慢查询排查</li>
-<li>MySQL（六）排序、join 与临时表</li>
-<li>MySQL（七）主备一致与高可用</li>
-<li>MySQL（八）数据安全与误删恢复</li>
-</ul>
-<p>不必从头顺着读，哪篇的问题眼下更急，就从哪篇开始。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/12/08/MySQL%EF%BC%88%E4%B8%80%EF%BC%89SQL%20%E6%89%A7%E8%A1%8C%E9%93%BE%E8%B7%AF%E4%B8%8E%E6%97%A5%E5%BF%97%E7%B3%BB%E7%BB%9F/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/11/20/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E5%9B%9B%EF%BC%89%E9%9D%9E%E8%81%8C%E6%9D%83%E6%B2%9F%E9%80%9A%E2%80%94%E2%80%94%E5%90%91%E4%B8%8A%E3%80%81%E8%B7%A8%E9%83%A8%E9%97%A8%E4%B8%8E%E5%90%91%E4%B8%8B/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/11/20/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E5%9B%9B%EF%BC%89%E9%9D%9E%E8%81%8C%E6%9D%83%E6%B2%9F%E9%80%9A%E2%80%94%E2%80%94%E5%90%91%E4%B8%8A%E3%80%81%E8%B7%A8%E9%83%A8%E9%97%A8%E4%B8%8E%E5%90%91%E4%B8%8B/" class="post-title-link" itemprop="url">项目管理（四）非职权沟通——向上、跨部门与向下</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-11-20 10:26:19" itemprop="dateCreated datePublished" datetime="2023-11-20T10:26:19+08:00">2023-11-20</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86/" itemprop="url" rel="index"><span itemprop="name">项目管理</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>3.2k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>3 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>项目负责人最常见的处境，是有责任而没有对应的权力：团队不归你管，别的部门不归你调，上级的时间还要靠争取。项目能不能推动，很大程度取决于在这种处境下能不能让人愿意配合——也就是非职权影响力。</p>
-<p>这一篇按沟通方向展开。向上，怎么在层级压力面前把关键风险和真实诉求报上去；跨部门，怎么在「谁也不归谁管」的局面里建立协作；向下，怎么在没有管辖权时让团队认你。三个方向共用一套内核：把自己掌握的信息和判断有效地传递给对方，换取理解与行动。结算台改造项目（10 人、跨财务&#x2F;风控&#x2F;客服三个部门）继续作为贯穿场景。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/11/20/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E5%9B%9B%EF%BC%89%E9%9D%9E%E8%81%8C%E6%9D%83%E6%B2%9F%E9%80%9A%E2%80%94%E2%80%94%E5%90%91%E4%B8%8A%E3%80%81%E8%B7%A8%E9%83%A8%E9%97%A8%E4%B8%8E%E5%90%91%E4%B8%8B/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/11/04/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E4%B8%89%EF%BC%89%E5%8F%98%E6%9B%B4%E3%80%81%E9%A3%8E%E9%99%A9%E3%80%81%E8%B4%A8%E9%87%8F%E4%B8%8E%E4%BC%9A%E8%AE%AE/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/11/04/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E4%B8%89%EF%BC%89%E5%8F%98%E6%9B%B4%E3%80%81%E9%A3%8E%E9%99%A9%E3%80%81%E8%B4%A8%E9%87%8F%E4%B8%8E%E4%BC%9A%E8%AE%AE/" class="post-title-link" itemprop="url">项目管理（三）变更、风险、质量与会议</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-11-04 23:12:44" itemprop="dateCreated datePublished" datetime="2023-11-04T23:12:44+08:00">2023-11-04</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86/" itemprop="url" rel="index"><span itemprop="name">项目管理</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>3.2k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>3 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>项目进入执行之后，真正考验人的往往是几件麻烦事接踵而来时怎么扛住，计划做得再漂亮也得经这一关：客户要改需求，风险在暗处积累，质量在赶工中被牺牲，会议把日程切得粉碎。这几件事看起来分散，处理它们的思路却相通——都要求把代价摆到台面上，用机制代替临场反应。</p>
-<p>这一篇沿着结算台改造项目（10 人、16 周、跨三个部门、历史变更率约 30%、上线门槛为 P1 缺陷 0）往下走，看四件事：变更怎么从对抗变成有章可循，风险怎么从冰山下浮上来，质量怎么在需求到发布的链条里层层卡点，以及会议怎么开得少而有效。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/11/04/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E4%B8%89%EF%BC%89%E5%8F%98%E6%9B%B4%E3%80%81%E9%A3%8E%E9%99%A9%E3%80%81%E8%B4%A8%E9%87%8F%E4%B8%8E%E4%BC%9A%E8%AE%AE/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -1159,20 +1164,20 @@
       <div class="site-state-item site-state-posts">
           <a href="/archives/">
         
-          <span class="site-state-item-count">57</span>
+          <span class="site-state-item-count">60</span>
           <span class="site-state-item-name">日志</span>
         </a>
       </div>
       <div class="site-state-item site-state-categories">
             <a href="/categories/">
           
-        <span class="site-state-item-count">7</span>
+        <span class="site-state-item-count">8</span>
         <span class="site-state-item-name">分类</span></a>
       </div>
       <div class="site-state-item site-state-tags">
             <a href="/tags/">
           
-        <span class="site-state-item-count">56</span>
+        <span class="site-state-item-count">64</span>
         <span class="site-state-item-name">标签</span></a>
       </div>
   </nav>
