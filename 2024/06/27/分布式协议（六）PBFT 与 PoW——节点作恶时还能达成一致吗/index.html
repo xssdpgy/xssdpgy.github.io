@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="引言前面几篇的算法都建立在一个前提上：节点可能宕机、可能掉线，但不会撒谎。把它们搬到开放网络里，这个前提就站不住了——节点可以伪造消息、可以选边站、可以给不同人发不同指令。这一篇看两类能容忍作恶的算法：PBFT 靠签名加三阶段协商，在少数节点作恶时把值定下来；PoW 把共识权交给算力，让作恶的成本高到划不来。最后说清一件事——多数业务系统其实用不上它们。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗">
+<meta property="og:url" content="https://xssdpgy.github.io/2024/06/27/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%85%AD%EF%BC%89PBFT%20%E4%B8%8E%20PoW%E2%80%94%E2%80%94%E8%8A%82%E7%82%B9%E4%BD%9C%E6%81%B6%E6%97%B6%E8%BF%98%E8%83%BD%E8%BE%BE%E6%88%90%E4%B8%80%E8%87%B4%E5%90%97/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="引言前面几篇的算法都建立在一个前提上：节点可能宕机、可能掉线，但不会撒谎。把它们搬到开放网络里，这个前提就站不住了——节点可以伪造消息、可以选边站、可以给不同人发不同指令。这一篇看两类能容忍作恶的算法：PBFT 靠签名加三阶段协商，在少数节点作恶时把值定下来；PoW 把共识权交给算力，让作恶的成本高到划不来。最后说清一件事——多数业务系统其实用不上它们。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2024-06-27T08:44:42.000Z">
+<meta property="article:modified_time" content="2024-06-27T08:44:42.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="分布式">
+<meta property="article:tag" content="拜占庭容错">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2024/06/27/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%85%AD%EF%BC%89PBFT%20%E4%B8%8E%20PoW%E2%80%94%E2%80%94%E8%8A%82%E7%82%B9%E4%BD%9C%E6%81%B6%E6%97%B6%E8%BF%98%E8%83%BD%E8%BE%BE%E6%88%90%E4%B8%80%E8%87%B4%E5%90%97/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/06/27/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%85%AD%EF%BC%89PBFT%20%E4%B8%8E%20PoW%E2%80%94%E2%80%94%E8%8A%82%E7%82%B9%E4%BD%9C%E6%81%B6%E6%97%B6%E8%BF%98%E8%83%BD%E8%BE%BE%E6%88%90%E4%B8%80%E8%87%B4%E5%90%97/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-06-27 16:44:42" itemprop="dateCreated datePublished" datetime="2024-06-27T16:44:42+08:00">2024-06-27</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>3.5k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>3 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>前面几篇的算法都建立在一个前提上：节点可能宕机、可能掉线，但不会撒谎。把它们搬到开放网络里，这个前提就站不住了——节点可以伪造消息、可以选边站、可以给不同人发不同指令。这一篇看两类能容忍作恶的算法：PBFT 靠签名加三阶段协商，在少数节点作恶时把值定下来；PoW 把共识权交给算力，让作恶的成本高到划不来。最后说清一件事——多数业务系统其实用不上它们。</p>
+<span id="more"></span>
+
+<h2 id="拜占庭容错的门槛"><a href="#拜占庭容错的门槛" class="headerlink" title="拜占庭容错的门槛"></a>拜占庭容错的门槛</h2><p>回到第二篇提过的拜占庭将军问题。01 讲里的口信消息型解法能让人在叛徒干扰下达成一致，但它离落地很远。一是消息复杂度 O(n^(f+1))，叛徒数 f 一大，消息量指数级暴增；二是它只管将军们行动一致，不管一致的是什么——当下适合进攻，几个人却可能一致决定撤退。</p>
+<p>PBFT 要补的正是这两点：容忍作恶节点，就一系列值、而非单个值达成共识。它能在 Hyperledger Sawtooth、Zilliqa 这类区块链里用起来，靠的是给消息加签名（或消息认证码）。每个节点都能验证消息来源，叛徒伪造不了别人的消息；在这个基础上按大多数原则拍板。</p>
+<p>先把容错上限说清楚。PBFT 能容忍 (n-1)&#x2F;3 个恶意节点，n 为总节点数。这个分数意味着四节点只能容一个叛徒，想容两个就得七个节点。Raft 那类非拜占庭算法在这个场景里完全无效——恶意节点一旦当选领导者，可以告诉所有人币都是它的，其余节点照约定只能认。</p>
+<pre class="mermaid">
+flowchart LR
+    R[&quot;Raft 假设节点只是故障&quot;] --&gt; X[&quot;遇到作恶节点失效&quot;]
+    P[&quot;PBFT 签名 + 多数派&quot;] --&gt; Y[&quot;容忍 (n-1)&#x2F;3 作恶节点&quot;]
+    W[&quot;PoW 算力成本&quot;] --&gt; Z[&quot;作恶要掌握多数算力&quot;]
+    X --&gt; Q[&quot;开放网络需要拜占庭容错&quot;]
+    Y --&gt; Q
+    Z --&gt; Q
+</pre>
+
+<h2 id="PBFT-三阶段"><a href="#PBFT-三阶段" class="headerlink" title="PBFT 三阶段"></a>PBFT 三阶段</h2><p>用一个简化场景走一遍。苏秦下令进攻，四位将军赵、魏、韩、楚参与，其中楚是叛徒。赵是主节点，其余是从节点；主节点作恶时通过视图变更轮流上岗换人。</p>
+<p>赵进入预准备阶段，构造带作战指令的消息广播给其余三人。收到消息的人不能直接执行——万一赵本身是叛徒，给魏发的是”进攻”，给韩、楚发的是”准备粮草”，各人手里的指令就对不上。所以魏、韩、楚进入准备阶段，各自把收到的指令广播给其他人。叛徒楚选择沉默来干扰。</p>
+<p>当某个节点收到 2f 个一致的准备消息（含自己，f 为叛徒数，这里是 1），进入提交阶段。这时仍不能执行，因为它没法确认别人是否也凑齐了 2f 个。于是各节点再广播一次提交消息，告诉其他人自己准备好了。等收到 2f+1 个验证通过的提交消息，指令才落地，执行完给苏秦回执。苏秦收到 f+1 个相同回执，判定共识达成。</p>
+<pre class="mermaid">
+sequenceDiagram
+    participant C as &quot;客户端苏秦&quot;
+    participant P as &quot;主节点赵&quot;
+    participant S1 as &quot;从节点魏&quot;
+    participant S2 as &quot;从节点韩&quot;
+    participant B as &quot;叛徒楚&quot;
+    C-&gt;&gt;P: 请求 进攻
+    P-&gt;&gt;S1: Pre-prepare 进攻
+    P-&gt;&gt;S2: Pre-prepare 进攻
+    P-&gt;&gt;B: Pre-prepare 进攻
+    S1-&gt;&gt;S2: Prepare 进攻
+    S1-&gt;&gt;B: Prepare 进攻
+    S2-&gt;&gt;S1: Prepare 进攻
+    S2-&gt;&gt;B: Prepare 进攻
+    Note over S1,S2: 收到 2f 个一致 Prepare 进入 Commit
+    S1-&gt;&gt;S2: Commit
+    S2-&gt;&gt;S1: Commit
+    Note over S1,S2: 收到 2f+1 个 Commit 执行
+    S1-&gt;&gt;C: Reply
+    S2-&gt;&gt;C: Reply
+</pre>
+
+<p>三轮消息换来的代价是通信量。PBFT 把消息复杂度从指数级压到 O(n²)，但绝对数量仍不小：13 节点、容 4 个叛徒的集群，一次协商要一百多条到两百多条消息。网络时延随消息数放大，系统规模因此受限。所以 PBFT 适合联盟链这类节点相对可信、规模不大的环境。</p>
+<h2 id="PoW-与算力成本"><a href="#PoW-与算力成本" class="headerlink" title="PoW 与算力成本"></a>PoW 与算力成本</h2><p>PBFT 有个绕不开的限制：它只容得下少数坏人。放到公链上，坏人只要多开节点就能突破 (n-1)&#x2F;3 的比例限制。PoW 换了思路——不按节点数算话语权，按算力算。想作恶就得掌握现网多数算力，成本陡增。</p>
+<p>工作量证明的意思是对称的反面：请求方做一段有难度的工作，验证方看结果就能核实工作量。区块链里这段工作是哈希运算。拿字符串 <code>geektime</code> 举例，在后面追加整数、对拼接结果做 SHA256，要求哈希值以四个 0 开头；不满足就递增整数继续试，直到撞上为止。验证的人只需重算一次那个值，就知道对方确实做过功课。</p>
+<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">echo</span> -n <span class="string">&quot;geektime&quot;</span> | <span class="built_in">sha256sum</span></span><br><span class="line"><span class="comment"># bb2f0f297fe9d3b8669b6b4cec3bff99b9de596c46af2e4c4a504cfe1372dc52</span></span><br></pre></td></tr></table></figure>
+
+<p>区块链里被拿来算的是区块头。区块头固定 80 字节，含上一个区块的哈希、区块体的哈希和一个 4 字节随机数 nonce。矿工反复改 nonce、做双重 SHA256，算出的值小于目标值 target 才算有效，然后把区块广播出去，别人验证通过就接到自己的链上。</p>
+<p>51% 攻击就出在这里：链的规则是”最长链胜出，其他节点在最长链上扩展”。掌握优势算力的人能偷偷挖出一条更长的攻击链，广播出去让全网改投，同一笔钱就能花两次。算力 30% 也有概率连出几个块撞运气，算力 51% 也可能迟迟算不出块而失败；长期看，攻击成功的概率跟着算力权重走。”挖矿得币”的奖励则给守规矩的人一份收益，补上成本这一端。</p>
+<h2 id="容错的代价边界"><a href="#容错的代价边界" class="headerlink" title="容错的代价边界"></a>容错的代价边界</h2><p>两种算法都在解决”有人作恶”，路子和代价完全不同。PBFT 靠签名约束身份、靠多轮消息确认，不烧算力，但节点规模受 O(n²) 通信量限制，还有个性能受限于主节点的问题。PoW 把安全交给算力，节点可以自由进出，代价是挖矿耗掉大量电力，确认一笔交易要等若干个块，吞吐做不上去。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;是否开放网络 节点可自由加入&quot;] --&gt;|是| B[&quot;选 PoW&quot;]
+    A --&gt;|否| C[&quot;节点名单可信且规模有限&quot;]
+    C --&gt;|是| D[&quot;选 PBFT&quot;]
+    C --&gt;|否| E[&quot;节点绝对可信 无作恶&quot;]
+    E --&gt;|是| F[&quot;用 Raft 等非拜占庭算法&quot;]
+    B --&gt; G[&quot;代价 算力与确认延迟&quot;]
+    D --&gt; H[&quot;代价 O(n²) 消息与主节点瓶颈&quot;]
+    F --&gt; I[&quot;代价 无法容忍作恶节点&quot;]
+</pre>
+
+<p>多数业务系统落在第三格：部署在自有内网，节点由自己管，不存在有人蓄意伪造消息的威胁。这类场景用 Raft 就够，引入 PBFT 只是拿通信开销换一个用不上的保障；上 PoW 更是把电费花在没有意义的地方。判断用哪种算法，先看威胁模型——节点会不会主动作恶，比看算法本身先进到哪一步更管用。</p>
+<h2 id="共识边界速查"><a href="#共识边界速查" class="headerlink" title="共识边界速查"></a>共识边界速查</h2><table>
+<thead>
+<tr>
+<th>算法</th>
+<th>容错类型</th>
+<th>容错上限</th>
+<th>主要成本</th>
+<th>常见场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Raft</td>
+<td>崩溃故障，节点不作恶</td>
+<td>少数节点故障</td>
+<td>领导者性能瓶颈</td>
+<td>内网、私链、可信集群</td>
+</tr>
+<tr>
+<td>PBFT</td>
+<td>拜占庭错误，节点可作恶</td>
+<td>(n-1)&#x2F;3</td>
+<td>O(n²) 消息量、主节点瓶颈</td>
+<td>联盟链、中小型可信网络</td>
+</tr>
+<tr>
+<td>PoW</td>
+<td>拜占庭错误，按算力计</td>
+<td>攻击者需掌控多数算力</td>
+<td>算力与电力、确认延迟</td>
+<td>公链、开放网络</td>
+</tr>
+</tbody></table>
+<p>从口信消息型解法的指数级消息量，到 PBFT 的三阶段协商，再到 PoW 用算力给作恶标价，这条线一直在回答同一个问题：节点不可信时，怎么让一群人认同一份结果。答案是拿成本换——要么多传消息，要么多烧算力。业务系统如果不面对作恶节点，这笔钱不必花。</p>
+<h2 id="小结与参考"><a href="#小结与参考" class="headerlink" title="小结与参考"></a>小结与参考</h2><p>PBFT 用签名堵住伪造消息，用预准备、准备、提交三阶段把各节点手里的指令对齐，容忍不超过 (n-1)&#x2F;3 个作恶节点，代价是 O(n²) 的通信量和受限于主节点的性能。PoW 把共识权绑在算力上，让作恶者必须控制多数算力才能发起 51% 攻击，代价是持续的电力消耗和较长的确认时间。两者都用于开放或半开放网络；节点绝对可信的内网里，Raft 这类非拜占庭算法已经够用。</p>
+<p><strong>参考</strong>：《分布式协议与算法实战》</p>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2024/06/27/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%85%AD%EF%BC%89PBFT%20%E4%B8%8E%20PoW%E2%80%94%E2%80%94%E8%8A%82%E7%82%B9%E4%BD%9C%E6%81%B6%E6%97%B6%E8%BF%98%E8%83%BD%E8%BE%BE%E6%88%90%E4%B8%80%E8%87%B4%E5%90%97/" title="分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗">https://xssdpgy.github.io/2024/06/27/分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" rel="tag"># 分布式</a>
+              <a href="/tags/%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%AE%B9%E9%94%99/" rel="tag"># 拜占庭容错</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/06/09/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%94%EF%BC%89ZAB%E2%80%94%E2%80%94%E6%93%8D%E4%BD%9C%E9%A1%BA%E5%BA%8F%E6%80%A7%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81/" rel="prev" title="分布式协议（五）ZAB——操作顺序性怎么保证">
+      <i class="fa fa-chevron-left"></i> 分布式协议（五）ZAB——操作顺序性怎么保证
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2026/12/09/Python%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%E6%92%9E%E4%B8%8A%20GIL/" rel="next" title="Python 做规则引擎：从选型、实现到撞上 GIL">
+      Python 做规则引擎：从选型、实现到撞上 GIL <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%AE%B9%E9%94%99%E7%9A%84%E9%97%A8%E6%A7%9B"><span class="nav-text">拜占庭容错的门槛</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#PBFT-%E4%B8%89%E9%98%B6%E6%AE%B5"><span class="nav-text">PBFT 三阶段</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#PoW-%E4%B8%8E%E7%AE%97%E5%8A%9B%E6%88%90%E6%9C%AC"><span class="nav-text">PoW 与算力成本</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%B9%E9%94%99%E7%9A%84%E4%BB%A3%E4%BB%B7%E8%BE%B9%E7%95%8C"><span class="nav-text">容错的代价边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%B1%E8%AF%86%E8%BE%B9%E7%95%8C%E9%80%9F%E6%9F%A5"><span class="nav-text">共识边界速查</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93%E4%B8%8E%E5%8F%82%E8%80%83"><span class="nav-text">小结与参考</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">65</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">68</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : '707d466db5988a10d3ad127ebd2cd3d8',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="引言Paxos 的正确性没得说，可它只给了思想，选举领导者、日志怎么排这些落地细节得自己填，填出来的实现各不相同。Raft 走的是另一条路：把可选项砍掉，只留一种够用的形态——日志必须连续、节点只有三种状态、一切以领导者为准。限制换来了理解和实现的简单，新产品大多从它起步。这篇拆开三件事：领导者怎么选出来、日志怎么复制并对齐、成员变动时怎么避免选出两个领导者。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分布式协议（三）Raft——选主、日志复制与成员变更">
+<meta property="og:url" content="https://xssdpgy.github.io/2024/04/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%89%EF%BC%89Raft%E2%80%94%E2%80%94%E9%80%89%E4%B8%BB%E3%80%81%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="引言Paxos 的正确性没得说，可它只给了思想，选举领导者、日志怎么排这些落地细节得自己填，填出来的实现各不相同。Raft 走的是另一条路：把可选项砍掉，只留一种够用的形态——日志必须连续、节点只有三种状态、一切以领导者为准。限制换来了理解和实现的简单，新产品大多从它起步。这篇拆开三件事：领导者怎么选出来、日志怎么复制并对齐、成员变动时怎么避免选出两个领导者。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2024-04-29T15:15:21.000Z">
+<meta property="article:modified_time" content="2024-04-29T15:15:21.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="分布式">
+<meta property="article:tag" content="Raft">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2024/04/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%89%EF%BC%89Raft%E2%80%94%E2%80%94%E9%80%89%E4%B8%BB%E3%80%81%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>分布式协议（三）Raft——选主、日志复制与成员变更 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/04/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%89%EF%BC%89Raft%E2%80%94%E2%80%94%E9%80%89%E4%B8%BB%E3%80%81%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分布式协议（三）Raft——选主、日志复制与成员变更
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-04-29 23:15:21" itemprop="dateCreated datePublished" datetime="2024-04-29T23:15:21+08:00">2024-04-29</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>4.1k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>4 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>Paxos 的正确性没得说，可它只给了思想，选举领导者、日志怎么排这些落地细节得自己填，填出来的实现各不相同。Raft 走的是另一条路：把可选项砍掉，只留一种够用的形态——日志必须连续、节点只有三种状态、一切以领导者为准。限制换来了理解和实现的简单，新产品大多从它起步。这篇拆开三件事：领导者怎么选出来、日志怎么复制并对齐、成员变动时怎么避免选出两个领导者。</p>
+<span id="more"></span>
+
+<h2 id="任期与选举"><a href="#任期与选举" class="headerlink" title="任期与选举"></a>任期与选举</h2><p>Raft 把节点状态压成三种：跟随者、候选人、领导者。平时所有节点都是跟随者，只接收领导者的消息；心跳超时就推举自己为候选人，向其他节点要选票；拿到大多数票就晋升领导者，负责处理写请求、复制日志、发心跳。领导者是强领导者模型里的唯一中心，日志复制 RPC 也只能由它发起。</p>
+<p>时间被切成一段段任期，每段用一个单调递增的编号标识。任期号跟着选举走：跟随者超时自荐时会给自己加一号；节点发现别人的任期号比自己大，就把自己的更新过去；候选人或领导者看到更大的任期号，会立刻退回跟随者；收到任期号比自己小的请求，直接拒绝。任期号在这里不只是时间段，它决定谁的发言算数——旧领导者在网络分区恢复后碰到任期更新的领导者，会自觉退位。</p>
+<p>选举靠几件事兜底。领导者周期性发心跳（不带日志项的日志复制 RPC），压住跟随者发起新选举的念头；跟随者在指定时间内没收到领导者消息，就自荐候选人；一届任期里每个节点最多投一张票，按先来先服务处理；拿到大多数票才当选。同一任期若多个候选人同时参选，票会被瓜分，谁都拿不到多数——Raft 用随机超时时间化解：各节点等待心跳的时长随机，通常只有一个先超时发起选举；选举无效后再等一段随机时间重试，两次错开。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;跟随者 等待心跳&quot;] --&gt; B{&quot;超时时间到?&quot;}
+    B --&gt;|&quot;否&quot;| A
+    B --&gt;|&quot;是&quot;| C[&quot;任期号加一 自荐候选人&quot;]
+    C --&gt; D[&quot;给自己投票 发请求投票RPC&quot;]
+    D --&gt; E{&quot;拿到大多数选票?&quot;}
+    E --&gt;|&quot;是&quot;| F[&quot;晋升领导者 周期发心跳&quot;]
+    E --&gt;|&quot;否 选举超时&quot;| G[&quot;随机等待后重试&quot;]
+    G --&gt; C
+    F --&gt; H{&quot;发现更大任期号?&quot;}
+    H --&gt;|&quot;是&quot;| A
+</pre>
+
+<p>投票还有一条约束把选举和日志绑在一起：任期号相同时，日志完整性更高的节点会拒绝给日志落后的候选人投票。完整性按最后一条日志项的任期号和索引号比。这条规则让日志最全的节点才有机会当选，省得选出一个缺日志的领导者，还得反过来补齐它。</p>
+<h2 id="日志复制与匹配"><a href="#日志复制与匹配" class="headerlink" title="日志复制与匹配"></a>日志复制与匹配</h2><p>Raft 里的副本数据是日志。日志由一条条日志项组成，每项带三样东西：客户端指定、状态机要执行的指令；连续且单调递增的索引值；创建它的领导者的任期号。日志必须连续，这是 Raft 相对 Multi-Paxos 加的限制，也让日志完整性有了可比较的尺度。</p>
+<p>写请求的处理是一次被压缩过的二阶段提交。领导者按指令建一条日志项追加到本地，用日志复制 RPC 发给其他节点；收到大多数「复制成功」就把日志项提交到自己的状态机，回客户端成功；没拿到大多数就返回错误。跟随者不需要单独的通知消息来提交——后续的心跳或日志复制 RPC 会带上当前最大可提交的索引值，跟随者据此得知哪些日志可以提交到本地状态机。省掉一轮专门通知，往返消息和延迟都少了一半。</p>
+<p>理想流程之外，进程崩溃、节点宕机都会让各节点日志出现分叉。Raft 的处理原则是强制跟随者以领导者的日志为准，分两步：先通过日志复制 RPC 的一致性检查，找到跟随者上与领导者相同的最大索引位置；再把该位置之后的日志项全部覆盖。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">一致性检查（每个跟随者单独维护）</span><br><span class="line">  1. 领导者发送当前待复制日志项，附:</span><br><span class="line">       PrevLogEntry = 前一条日志项的索引</span><br><span class="line">       PrevLogTerm  = 前一条日志项的任期</span><br><span class="line">  2. 跟随者找不到匹配的 PrevLogEntry/PrevLogTerm</span><br><span class="line">     -&gt; 拒绝，领导者递减索引重试</span><br><span class="line">  3. 跟随者找到匹配项 -&gt; 返回成功</span><br><span class="line">  4. 领导者复制并覆盖该位置之后的所有日志项</span><br></pre></td></tr></table></figure>
+
+<p>比如领导者要发索引 8 的日志项，检查消息里 PrevLogEntry&#x3D;7、PrevLogTerm&#x3D;4。跟随者若没有这对组合，就拒绝；领导者退到 PrevLogEntry&#x3D;6、PrevLogTerm&#x3D;3 再试。找到匹配点后，从那里往后全部覆盖。被覆盖的是跟随者的不一致日志，领导者从不改动或删除自己的日志。</p>
+<pre class="mermaid">
+sequenceDiagram
+    participant C as 客户端
+    participant L as 领导者A
+    participant F as 跟随者B
+    C-&gt;&gt;L: 写请求 指令set
+    L-&gt;&gt;L: 追加日志项到本地
+    L-&gt;&gt;F: 日志复制RPC 附PrevEntry与PrevTerm
+    F--&gt;&gt;L: 匹配失败 返回拒绝
+    L-&gt;&gt;F: 递减索引 重试一致性检查
+    F--&gt;&gt;L: 匹配成功
+    L-&gt;&gt;F: 覆盖匹配点之后的日志项
+    L-&gt;&gt;L: 大多数成功 提交到状态机
+    L--&gt;&gt;C: 返回成功
+    L-&gt;&gt;F: 心跳携带最大提交索引
+    F-&gt;&gt;F: 提交对应日志项到状态机
+</pre>
+
+<h2 id="安全性约束"><a href="#安全性约束" class="headerlink" title="安全性约束"></a>安全性约束</h2><p>把前两节串起来看，Raft 靠几条约束守住一致性。领导者唯一：一个任期里最多一个，心跳和大多数选票共同维持。日志单向流动：只从领导者复制出去，跟随者的分叉日志被覆盖，领导者自己的日志不动。投票看日志完整性：日志落后的节点当不上领导者，避免选出需要反向修复的领导者。任期号当版本：旧领导者遇到新任期自动退位，分区恢复后不会有两个都自认合法的节点。</p>
+<p>这几条约束合起来，支撑的是线性一致性——写成功后，后续读能看到这次写。不过 Raft 本身只保证日志层面的共识，客户端读到什么还取决于读请求怎么走。以 Consul 为例，它给出三档：默认档让客户端访问领导者，领导者在租期稳定时直接返回本地数据，网络分区下旧领导者没退位就可能读到旧值；consistent 档要求领导者先和大多数节点确认身份再返回本地数据，读到的一定是最新值；stale 档允许从任意节点读，可能读到旧数据。工程上 consistent 档往往够用，不必一味追求最强一致性。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;客户端读请求&quot;] --&gt; B{&quot;一致性档位&quot;}
+    B --&gt;|&quot;default&quot;| C[&quot;领导者租期内 直接返回本地数据&quot;]
+    B --&gt;|&quot;consistent&quot;| D[&quot;领导者与大多数确认身份&quot;]
+    D --&gt; E[&quot;确认后返回本地数据&quot;]
+    B --&gt;|&quot;stale&quot;| F[&quot;任意节点读&quot;]
+    C --&gt; G[&quot;分区下可能读到旧值&quot;]
+    F --&gt; G
+    E --&gt; H[&quot;读到最新值&quot;]
+</pre>
+
+<h2 id="成员变更"><a href="#成员变更" class="headerlink" title="成员变更"></a>成员变更</h2><p>成员变更指集群节点增减，比如把 3 节点扩成 5 节点。风险在于「大多数」的基数变了：变更过程中若 A、B 还按旧配置的 3 节点算多数，C、D、E 按新配置的 5 节点算多数，两边各凑出一个大多数，就可能同时存在两个领导者，破坏唯一性。停机再起新集群当然能避开，但变更期间服务不可用，通常不能接受。</p>
+<p>主流做法是单节点变更：一次只增删一个节点，要变更多个就分多次做。往 <code>[A, B, C]</code> 里加 D 分两步——领导者先把数据同步给 D，再把新配置 <code>[A, B, C, D]</code> 当作一条日志项复制给新配置里的所有节点并提交。加 E 时重复一次。关键在于旧配置的多数和新配置的多数必然至少重叠一个节点，两边不可能同时选出各自的领导者。</p>
+<pre class="mermaid">
+flowchart LR
+    A[&quot;旧配置 A B C&quot;] --&gt; B[&quot;同步数据给新节点 D&quot;]
+    B --&gt; C[&quot;新配置作为日志项复制并提交&quot;]
+    C --&gt; D[&quot;配置变为 A B C D&quot;]
+    D --&gt; E[&quot;同步数据给新节点 E&quot;]
+    E --&gt; F[&quot;新配置复制并提交&quot;]
+    F --&gt; G[&quot;配置变为 A B C D E&quot;]
+</pre>
+
+<p>有一条并发陷阱：分区或故障时若两次单节点变更交叠执行，前一次没完成下一次就开始，仍可能撞出两个领导者。办法是领导者启动后先提交一条空的 NO_OP 日志项，等它提交完再处理成员变更请求。早期论文里的联合共识（joint consensus）能解决同一问题，但实现复杂，常用的 Raft 实现大多走单节点变更。</p>
+<h2 id="Raft-工程实现速查"><a href="#Raft-工程实现速查" class="headerlink" title="Raft 工程实现速查"></a>Raft 工程实现速查</h2><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>机制</th>
+<th>关键约束</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>集群无领导者</td>
+<td>随机超时 + 自荐选举</td>
+<td>大多数选票、先来先服务</td>
+<td>选票瓜分要重试一轮</td>
+</tr>
+<tr>
+<td>旧领导者分区恢复</td>
+<td>任期号比对</td>
+<td>见更大任期即退位</td>
+<td>依赖节点间消息交换</td>
+</tr>
+<tr>
+<td>跟随者日志分叉</td>
+<td>一致性检查后覆盖</td>
+<td>以领导者日志为准</td>
+<td>回退索引逐一探测，落后多则多轮 RPC</td>
+</tr>
+<tr>
+<td>客户端读</td>
+<td>三档一致性模型</td>
+<td>consistent 需和大多数确认</td>
+<td>强一致读多一次确认往返</td>
+</tr>
+<tr>
+<td>扩容缩容</td>
+<td>单节点变更</td>
+<td>新旧多数必重叠</td>
+<td>多节点变更要拆成多次</td>
+</tr>
+<tr>
+<td>变更并发</td>
+<td>先提交 NO_OP 日志</td>
+<td>领导者启动后先占位</td>
+<td>多一次空日志提交</td>
+</tr>
+</tbody></table>
+<p>Raft 能覆盖绝大多数场景的共识需求，设计分布式系统时可以优先选它；只有它确实不够用时，再去看其他共识算法。它把选主、日志复制、成员变更这些细节都定死了，好处是照着实现就行，代价是强领导者模型把写能力压在单点上——想突破这层限制，得另做分集群或分片。</p>
+<h2 id="小结与参考"><a href="#小结与参考" class="headerlink" title="小结与参考"></a>小结与参考</h2><p>Raft 把 Multi-Paxos 留下的空白填成了可实现的规则：任期加随机超时解决选主，日志连续加单向覆盖解决复制与对齐，日志完整性参与投票保证领导者够资格，单节点变更守住成员变动时的唯一性。这一整套设计都属于 CFT，能容忍少数节点故障，处理不了节点主动作恶。再往那类场景走，就要看拜占庭容错的算法了。</p>
+<p><strong>参考</strong></p>
+<ul>
+<li>《分布式协议与算法实战》</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2024/04/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%89%EF%BC%89Raft%E2%80%94%E2%80%94%E9%80%89%E4%B8%BB%E3%80%81%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4/" title="分布式协议（三）Raft——选主、日志复制与成员变更">https://xssdpgy.github.io/2024/04/29/分布式协议（三）Raft——选主、日志复制与成员变更/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" rel="tag"># 分布式</a>
+              <a href="/tags/Raft/" rel="tag"># Raft</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/04/22/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%8C%EF%BC%89%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%B0%86%E5%86%9B%E9%97%AE%E9%A2%98%E4%B8%8E%20Paxos%E2%80%94%E2%80%94%E5%85%B1%E8%AF%86%E4%BB%8E%E5%93%AA%E9%87%8C%E8%B5%B7%E6%AD%A5/" rel="prev" title="分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步">
+      <i class="fa fa-chevron-left"></i> 分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2024/05/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%9B%9B%EF%BC%89%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E3%80%81Gossip%20%E4%B8%8E%20Quorum%20NWR%E2%80%94%E2%80%94%E7%BB%95%E5%BC%80%E5%8D%95%E7%82%B9%E7%9A%84%E4%B8%89%E7%A7%8D%E5%8A%9E%E6%B3%95/" rel="next" title="分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法">
+      分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%BB%E6%9C%9F%E4%B8%8E%E9%80%89%E4%B8%BE"><span class="nav-text">任期与选举</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E5%8C%B9%E9%85%8D"><span class="nav-text">日志复制与匹配</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%89%E5%85%A8%E6%80%A7%E7%BA%A6%E6%9D%9F"><span class="nav-text">安全性约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4"><span class="nav-text">成员变更</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Raft-%E5%B7%A5%E7%A8%8B%E5%AE%9E%E7%8E%B0%E9%80%9F%E6%9F%A5"><span class="nav-text">Raft 工程实现速查</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93%E4%B8%8E%E5%8F%82%E8%80%83"><span class="nav-text">小结与参考</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">65</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">68</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : 'c2922002a925b8617ab135ae9613d0d4',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

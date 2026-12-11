@@ -197,6 +197,446 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/02/16/MySQL%EF%BC%88%E5%85%AD%EF%BC%89%E6%8E%92%E5%BA%8F%E3%80%81join%20%E4%B8%8E%E4%B8%B4%E6%97%B6%E8%A1%A8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2024/02/16/MySQL%EF%BC%88%E5%85%AD%EF%BC%89%E6%8E%92%E5%BA%8F%E3%80%81join%20%E4%B8%8E%E4%B8%B4%E6%97%B6%E8%A1%A8/" class="post-title-link" itemprop="url">MySQL（六）排序、join 与临时表</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-02-16 23:12:28" itemprop="dateCreated datePublished" datetime="2024-02-16T23:12:28+08:00">2024-02-16</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5.7k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>一条语句执行得慢，原因常常藏在中间过程里：排序时内存放不下要落磁盘，join 选错了算法反复扫表，group by 悄悄建了一张临时表，删掉一半数据后文件却一点没小。这些动作在 explain 里只留下几个 Extra 字段，看懂它们要把执行过程拆开。这篇按几条线走：表里的空洞怎么来、怎么收回去；count 为什么越数越慢；order by 有几种排法；join 的两套算法各自适合什么场景；内部临时表什么时候出现，又该怎么绕开。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2024/02/16/MySQL%EF%BC%88%E5%85%AD%EF%BC%89%E6%8E%92%E5%BA%8F%E3%80%81join%20%E4%B8%8E%E4%B8%B4%E6%97%B6%E8%A1%A8/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/02/11/MySQL%EF%BC%88%E4%BA%94%EF%BC%89%E4%BC%98%E5%8C%96%E5%99%A8%E4%B8%8E%E6%85%A2%E6%9F%A5%E8%AF%A2%E6%8E%92%E6%9F%A5/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2024/02/11/MySQL%EF%BC%88%E4%BA%94%EF%BC%89%E4%BC%98%E5%8C%96%E5%99%A8%E4%B8%8E%E6%85%A2%E6%9F%A5%E8%AF%A2%E6%8E%92%E6%9F%A5/" class="post-title-link" itemprop="url">MySQL（五）优化器与慢查询排查</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-02-11 16:23:57" itemprop="dateCreated datePublished" datetime="2024-02-11T16:23:57+08:00">2024-02-11</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5.8k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>语句该走哪个索引，由优化器说了算。多数时候它判断得准，偶尔一次估算偏差，就能让毫秒级的查询变成全表扫描。这类问题查起来费劲：SQL 语义没写错，索引也建了，执行计划偏偏和预期相反。这篇先看代价怎么估、扫描行数怎么算出来，偏差出现后有哪些矫正手段。再往后是另一类更常见的慢——字段上加了函数、类型对不上、两表字符集不同，索引在树搜索这一步就废了。最后落到排查顺序和高峰期的应急边界，哪些手段能止血，哪些会埋雷。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2024/02/11/MySQL%EF%BC%88%E4%BA%94%EF%BC%89%E4%BC%98%E5%8C%96%E5%99%A8%E4%B8%8E%E6%85%A2%E6%9F%A5%E8%AF%A2%E6%8E%92%E6%9F%A5/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/01/21/MySQL%EF%BC%88%E5%9B%9B%EF%BC%89%E9%94%81%E6%9C%BA%E5%88%B6%E2%80%94%E2%80%94%E8%A1%A8%E9%94%81%E3%80%81%E8%A1%8C%E9%94%81%E4%B8%8E%E9%97%B4%E9%9A%99%E9%94%81/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2024/01/21/MySQL%EF%BC%88%E5%9B%9B%EF%BC%89%E9%94%81%E6%9C%BA%E5%88%B6%E2%80%94%E2%80%94%E8%A1%A8%E9%94%81%E3%80%81%E8%A1%8C%E9%94%81%E4%B8%8E%E9%97%B4%E9%9A%99%E9%94%81/" class="post-title-link" itemprop="url">MySQL（四）锁机制——表锁、行锁与间隙锁</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-01-21 20:52:41" itemprop="dateCreated datePublished" datetime="2024-01-21T20:52:41+08:00">2024-01-21</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>一条语句卡住，屏幕上只显示 Waiting for lock，具体在等谁、锁的范围有多大，往往要靠猜。MySQL 的锁分散在几个层次：备份时要锁整个实例，改表结构会碰到元数据锁，更新同一行是行锁，范围查询还会带上间隙锁。这些锁各有触发场景，也各有代价。这篇按锁的粒度从大到小走一遍，把每种锁解决什么问题、什么时候会互相挡路讲清楚，最后落到 next-key lock 的加锁规则，让一条语句该锁多大范围能推算出来。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2024/01/21/MySQL%EF%BC%88%E5%9B%9B%EF%BC%89%E9%94%81%E6%9C%BA%E5%88%B6%E2%80%94%E2%80%94%E8%A1%A8%E9%94%81%E3%80%81%E8%A1%8C%E9%94%81%E4%B8%8E%E9%97%B4%E9%9A%99%E9%94%81/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/01/10/MySQL%EF%BC%88%E4%B8%89%EF%BC%89%E7%B4%A2%E5%BC%95%E2%80%94%E2%80%94%E7%BB%93%E6%9E%84%E4%B8%8E%E8%AE%BE%E8%AE%A1%E5%8F%96%E8%88%8D/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2024/01/10/MySQL%EF%BC%88%E4%B8%89%EF%BC%89%E7%B4%A2%E5%BC%95%E2%80%94%E2%80%94%E7%BB%93%E6%9E%84%E4%B8%8E%E8%AE%BE%E8%AE%A1%E5%8F%96%E8%88%8D/" class="post-title-link" itemprop="url">MySQL（三）索引——结构与设计取舍</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-01-10 22:18:05" itemprop="dateCreated datePublished" datetime="2024-01-10T22:18:05+08:00">2024-01-10</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5.9k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>查询慢了加个索引，是常见的第一反应。索引为什么能加快查询，加错了又会带来什么代价，很多说法停在口头经验上。这篇沿着 InnoDB 的索引结构往下走：先看清 B+ 树里主键索引和二级索引各存了什么，为什么有的查询要回表、有的不用；再看联合索引怎么靠最左前缀复用，字符串字段怎么取舍前缀长度；最后落到普通索引和唯一索引在更新路径上的差别。索引设计没有通用答案，但每个选择背后的代价是固定的，看清代价再权衡。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2024/01/10/MySQL%EF%BC%88%E4%B8%89%EF%BC%89%E7%B4%A2%E5%BC%95%E2%80%94%E2%80%94%E7%BB%93%E6%9E%84%E4%B8%8E%E8%AE%BE%E8%AE%A1%E5%8F%96%E8%88%8D/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/12/15/MySQL%EF%BC%88%E4%BA%8C%EF%BC%89%E4%BA%8B%E5%8A%A1%E9%9A%94%E7%A6%BB%E4%B8%8E%20MVCC/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2023/12/15/MySQL%EF%BC%88%E4%BA%8C%EF%BC%89%E4%BA%8B%E5%8A%A1%E9%9A%94%E7%A6%BB%E4%B8%8E%20MVCC/" class="post-title-link" itemprop="url">MySQL（二）事务隔离与 MVCC</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2023-12-15 15:47:33" itemprop="dateCreated datePublished" datetime="2023-12-15T15:47:33+08:00">2023-12-15</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>6.1k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>6 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>四种隔离级别的名字背下来不难，关键在于它和查询返回的数据怎么对上。同一个事务里两次查同一行，结果可能一样也可能不一样；普通 select 和加了 for update 的 select，读到的版本也可能不同。这些差别背后是同一套东西——版本链和一致性视图。这篇先把四种级别的现象摆出来，再顺着版本链和视图的构造走一遍，最后看幻读为什么需要间隙锁。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2023/12/15/MySQL%EF%BC%88%E4%BA%8C%EF%BC%89%E4%BA%8B%E5%8A%A1%E9%9A%94%E7%A6%BB%E4%B8%8E%20MVCC/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
     <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/12/08/MySQL%EF%BC%88%E4%B8%80%EF%BC%89SQL%20%E6%89%A7%E8%A1%8C%E9%93%BE%E8%B7%AF%E4%B8%8E%E6%97%A5%E5%BF%97%E7%B3%BB%E7%BB%9F/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -657,450 +1097,10 @@
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/09/29/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E5%9B%9B%EF%BC%89%E7%9B%91%E6%8E%A7%E4%BD%93%E7%B3%BB%E4%B8%8E%E7%BB%BC%E5%90%88%E5%AE%9E%E6%88%98/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/09/29/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E5%9B%9B%EF%BC%89%E7%9B%91%E6%8E%A7%E4%BD%93%E7%B3%BB%E4%B8%8E%E7%BB%BC%E5%90%88%E5%AE%9E%E6%88%98/" class="post-title-link" itemprop="url">Linux 性能（十四）监控体系与综合实战</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-09-29 16:52:10" itemprop="dateCreated datePublished" datetime="2023-09-29T16:52:10+08:00">2023-09-29</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>3.2k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>3 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>性能问题有两个难处：一是登录上去时现场已经消失，二是现象相似而根因分散在不同层。前者要靠监控留下历史，后者要靠逐层收窄证据。这一篇把两组综合案例走完：一组是时断时续的丢包，查到 netem 规则、iptables 丢弃和过小的 MTU；另一组是吞吐上不去，连着跨过连接跟踪、工作进程、监听队列和端口复用四道坎。最后把 USE 法、应用黄金指标和监控组件串起来，说明哪些指标该常驻看板。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/09/29/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E5%9B%9B%EF%BC%89%E7%9B%91%E6%8E%A7%E4%BD%93%E7%B3%BB%E4%B8%8E%E7%BB%BC%E5%90%88%E5%AE%9E%E6%88%98/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/09/25/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%B8%89%EF%BC%89%E5%8A%A8%E6%80%81%E8%BF%BD%E8%B8%AA%E4%B8%8E%E5%AE%B9%E5%99%A8%E5%9C%BA%E6%99%AF/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/09/25/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%B8%89%EF%BC%89%E5%8A%A8%E6%80%81%E8%BF%BD%E8%B8%AA%E4%B8%8E%E5%AE%B9%E5%99%A8%E5%9C%BA%E6%99%AF/" class="post-title-link" itemprop="url">Linux 性能（十三）动态追踪与容器场景</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-09-25 22:16:43" itemprop="dateCreated datePublished" datetime="2023-09-25T22:16:43+08:00">2023-09-25</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>3.5k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>3 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>有些问题靠指标找不到答案：容器里的应用启动一次要二十多秒，日志却显示一切正常；内核线程占着三成 CPU，进程级工具挂不上去。前者要从容器边界和 cgroup 限额看，后者要直接观察内核函数的执行路径。这篇把动态追踪的事件源和工具摆在一起，再用两组实验说明怎么把「慢」拆到某个函数、某段等待，最后交代调试符号、开销和容器场景的边界。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/09/25/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%B8%89%EF%BC%89%E5%8A%A8%E6%80%81%E8%BF%BD%E8%B8%AA%E4%B8%8E%E5%AE%B9%E5%99%A8%E5%9C%BA%E6%99%AF/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/09/13/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%BA%8C%EF%BC%89NAT%20%E6%80%A7%E8%83%BD%E4%B8%8E%E7%BD%91%E7%BB%9C%E4%BC%98%E5%8C%96%E6%80%9D%E8%B7%AF/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/09/13/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%BA%8C%EF%BC%89NAT%20%E6%80%A7%E8%83%BD%E4%B8%8E%E7%BD%91%E7%BB%9C%E4%BC%98%E5%8C%96%E6%80%9D%E8%B7%AF/" class="post-title-link" itemprop="url">Linux 性能（十二）NAT 性能与网络优化思路</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-09-13 15:10:00" itemprop="dateCreated datePublished" datetime="2023-09-13T15:10:00+08:00">2023-09-13</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>3.4k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>3 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>同一台服务，用主机网络跑压测能到每秒六千多请求，换成走端口映射的容器，每秒只剩几十个请求，连接建立时间从一百多毫秒涨到一秒以上。两边的应用代码和机器规格都没变，差别在报文经过网关时要改写地址，还得查一张连接跟踪表。这篇先把 NAT 的开销落在哪个环节说清楚，再用丢包点和调用栈还原一次完整的定位，最后按协议层列出可选的优化手段和各自的代价。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/09/13/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%BA%8C%EF%BC%89NAT%20%E6%80%A7%E8%83%BD%E4%B8%8E%E7%BD%91%E7%BB%9C%E4%BC%98%E5%8C%96%E6%80%9D%E8%B7%AF/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/09/11/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%B8%80%EF%BC%89%E7%BD%91%E7%BB%9C%E9%97%AE%E9%A2%98%E5%AE%9A%E4%BD%8D%E2%80%94%E2%80%94DNS%E3%80%81%E6%8A%93%E5%8C%85%E3%80%81%E5%BB%B6%E8%BF%9F%E4%B8%8E%20DDoS/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/09/11/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%B8%80%EF%BC%89%E7%BD%91%E7%BB%9C%E9%97%AE%E9%A2%98%E5%AE%9A%E4%BD%8D%E2%80%94%E2%80%94DNS%E3%80%81%E6%8A%93%E5%8C%85%E3%80%81%E5%BB%B6%E8%BF%9F%E4%B8%8E%20DDoS/" class="post-title-link" itemprop="url">Linux 性能（十一）网络问题定位——DNS、抓包、延迟与 DDoS</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-09-11 21:04:19" itemprop="dateCreated datePublished" datetime="2023-09-11T21:04:19+08:00">2023-09-11</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>4k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>4 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>网络异常常以几种相似的外壳出现：域名解析忽快忽慢、ping 的 RTT 很低但命令跑了十秒、服务突然连不上、单次请求很快而并发一上来延迟翻倍。它们用到的命令看着差不多，根因分别落在 DNS 配置、名称反查、半开连接和 TCP 小包交互上。这篇按现象把证据链接起来：先确定慢在哪一段，再决定抓哪个端口的包，最后才谈改哪个参数。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/09/11/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%E4%B8%80%EF%BC%89%E7%BD%91%E7%BB%9C%E9%97%AE%E9%A2%98%E5%AE%9A%E4%BD%8D%E2%80%94%E2%80%94DNS%E3%80%81%E6%8A%93%E5%8C%85%E3%80%81%E5%BB%B6%E8%BF%9F%E4%B8%8E%20DDoS/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/08/30/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%EF%BC%89%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE%E6%A0%88%E4%B8%8E%E6%80%A7%E8%83%BD%E8%AF%84%E4%BC%B0/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/08/30/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%EF%BC%89%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE%E6%A0%88%E4%B8%8E%E6%80%A7%E8%83%BD%E8%AF%84%E4%BC%B0/" class="post-title-link" itemprop="url">Linux 性能（十）网络协议栈与性能评估</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-08-30 15:39:49" itemprop="dateCreated datePublished" datetime="2023-08-30T15:39:49+08:00">2023-08-30</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>4.7k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>4 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>网络慢经常被直接归到带宽不够，但同一台 4 核 8G 机器、同一块千兆网卡，压测从 300 QPS 提到 3000 QPS 后，P99 从 40 毫秒涨到 800 毫秒，CPU 只有三成。这时带宽灯没亮，延迟照样涨，原因可能在队列、缓冲区、连接模型，也可能在压测工具本身。这篇把收发路径、指标口径和分层基准放到一起，说明 C10K 到 C10M 各卡在哪一层，以及测出来的数该怎么读。</p>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/08/30/Linux%20%E6%80%A7%E8%83%BD%EF%BC%88%E5%8D%81%EF%BC%89%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE%E6%A0%88%E4%B8%8E%E6%80%A7%E8%83%BD%E8%AF%84%E4%BC%B0/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
-    <a class="extend prev" rel="prev" href="/"><i class="fa fa-angle-left" aria-label="上一页"></i></a><a class="page-number" href="/">1</a><span class="page-number current">2</span><a class="page-number" href="/page/3/">3</a><span class="space">&hellip;</span><a class="page-number" href="/page/6/">6</a><a class="extend next" rel="next" href="/page/3/"><i class="fa fa-angle-right" aria-label="下一页"></i></a>
+    <a class="extend prev" rel="prev" href="/"><i class="fa fa-angle-left" aria-label="上一页"></i></a><a class="page-number" href="/">1</a><span class="page-number current">2</span><a class="page-number" href="/page/3/">3</a><span class="space">&hellip;</span><a class="page-number" href="/page/7/">7</a><a class="extend next" rel="next" href="/page/3/"><i class="fa fa-angle-right" aria-label="下一页"></i></a>
   </nav>
 
 
@@ -1168,7 +1168,7 @@
       <div class="site-state-item site-state-posts">
           <a href="/archives/">
         
-          <span class="site-state-item-count">60</span>
+          <span class="site-state-item-count">65</span>
           <span class="site-state-item-name">日志</span>
         </a>
       </div>
@@ -1181,7 +1181,7 @@
       <div class="site-state-item site-state-tags">
             <a href="/tags/">
           
-        <span class="site-state-item-count">64</span>
+        <span class="site-state-item-count">68</span>
         <span class="site-state-item-name">标签</span></a>
       </div>
   </nav>

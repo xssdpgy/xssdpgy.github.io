@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="引言提到共识算法，多数人先听到 Paxos，但理解常停在「它能让几个节点达成一致」，再往里问怎么达成，就说不清了。这篇把起点铺开：先用拜占庭将军问题界定共识要面对的最坏情况，再拆 Basic Paxos 的两阶段协商和提案编号背后的承诺，最后看 Multi-Paxos 怎样用领导者省掉一轮往返。这三步是后面 Raft、ZAB 的底子，弄明白它们，再读那些工程算法会轻很多。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步">
+<meta property="og:url" content="https://xssdpgy.github.io/2024/04/22/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%8C%EF%BC%89%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%B0%86%E5%86%9B%E9%97%AE%E9%A2%98%E4%B8%8E%20Paxos%E2%80%94%E2%80%94%E5%85%B1%E8%AF%86%E4%BB%8E%E5%93%AA%E9%87%8C%E8%B5%B7%E6%AD%A5/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="引言提到共识算法，多数人先听到 Paxos，但理解常停在「它能让几个节点达成一致」，再往里问怎么达成，就说不清了。这篇把起点铺开：先用拜占庭将军问题界定共识要面对的最坏情况，再拆 Basic Paxos 的两阶段协商和提案编号背后的承诺，最后看 Multi-Paxos 怎样用领导者省掉一轮往返。这三步是后面 Raft、ZAB 的底子，弄明白它们，再读那些工程算法会轻很多。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2024-04-22T07:32:14.000Z">
+<meta property="article:modified_time" content="2024-04-22T07:32:14.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="分布式">
+<meta property="article:tag" content="Paxos">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2024/04/22/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%8C%EF%BC%89%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%B0%86%E5%86%9B%E9%97%AE%E9%A2%98%E4%B8%8E%20Paxos%E2%80%94%E2%80%94%E5%85%B1%E8%AF%86%E4%BB%8E%E5%93%AA%E9%87%8C%E8%B5%B7%E6%AD%A5/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/04/22/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%8C%EF%BC%89%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%B0%86%E5%86%9B%E9%97%AE%E9%A2%98%E4%B8%8E%20Paxos%E2%80%94%E2%80%94%E5%85%B1%E8%AF%86%E4%BB%8E%E5%93%AA%E9%87%8C%E8%B5%B7%E6%AD%A5/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-04-22 15:32:14" itemprop="dateCreated datePublished" datetime="2024-04-22T15:32:14+08:00">2024-04-22</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>5.2k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>5 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>提到共识算法，多数人先听到 Paxos，但理解常停在「它能让几个节点达成一致」，再往里问怎么达成，就说不清了。这篇把起点铺开：先用拜占庭将军问题界定共识要面对的最坏情况，再拆 Basic Paxos 的两阶段协商和提案编号背后的承诺，最后看 Multi-Paxos 怎样用领导者省掉一轮往返。这三步是后面 Raft、ZAB 的底子，弄明白它们，再读那些工程算法会轻很多。</p>
+<span id="more"></span>
+
+<h2 id="拜占庭将军问题"><a href="#拜占庭将军问题" class="headerlink" title="拜占庭将军问题"></a>拜占庭将军问题</h2><p>先看一个把共识难度推到极限的场景。战国时六国联合抗秦，军队分驻边境不同位置，彼此只能靠信使传令。合纵长要统一大家的作战计划，可有几件事很麻烦：有的诸侯可能暗通秦国，故意发假消息；信使可能被截杀，消息送不到；也可能被替换，送来的是伪造的指令。只要有人进攻、有人撤退，秦军就能把各方逐个击破。这个场景抽象出来，就是拜占庭将军问题——在可能有误导信息的前提下，让多个节点对同一件事达成一致。</p>
+<p>难点用一个小例子就能看清。假设只有齐、楚、燕三国，规则是半数以上进攻才能取胜，三人按少数服从多数投票。齐想撤，楚和燕想攻，齐会跟着攻，三军齐进。可一旦楚叛变，它对齐说「撤」、对燕说「攻」，齐看到的是撤退 2 票、进攻 1 票，燕看到的是进攻 2 票、撤退 1 票，两边各自按多数派行动，结果燕单独进攻，被秦军灭掉。叛者只靠发两条不同的消息，就让两个忠诚将军做出了相反的决议。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;叛将楚&quot;] --&gt;|&quot;对齐说撤退&quot;| B[&quot;齐看到 撤退2比进攻1&quot;]
+    A --&gt;|&quot;对燕说进攻&quot;| C[&quot;燕看到 进攻2比撤退1&quot;]
+    B --&gt;|&quot;按多数派撤退&quot;| D[&quot;齐撤退&quot;]
+    C --&gt;|&quot;按多数派进攻&quot;| E[&quot;燕单独进攻&quot;]
+    E --&gt; F[&quot;寡不敌众 被各个击破&quot;]
+</pre>
+
+<p>第一种解法来自兰伯特论文里的口信消息型方案。思路是增加忠诚节点的数量：把苏秦也算进来，三个将军的协商变成四个人的协商，并约定收不到命令就执行默认的「撤退」。协商分两轮，第一轮由一人当指挥官向其余人下达指令，第二轮剩下的人轮流出面，各按收到的消息投票。叛将人数记为 m 时，总人数要达到 3m+1，协商轮数要走到 m+1 轮——上面只有楚一个叛徒，所以两轮就够。代价很直白：想容忍一个叛徒，得多拉一个人进来，节点数按 3m+1 往上堆。</p>
+<p>第二种解法是签名消息型。给每条消息加上无法伪造、又人人可验的签名，叛徒一旦改动或伪造消息，收件人立刻能识别出来，不去执行被篡改的指令。这条路不用增加节点，但前提是签名机制可靠，等于把信任从「人多压得住叛徒」换成了「密码学上作恶必被发现」。</p>
+<p>映射到计算机世界，将军是节点，忠诚将军是正常节点，叛将是会发错误消息的故障节点，信使被杀对应消息丢失，信使被替换对应中间人伪造。由此分出两类算法：环境中节点可信赖、只会出现宕机和消息丢失的，用故障容错算法（CFT），Paxos、Raft、ZAB 都在这一类；存在节点主动作恶、伪造消息的，得上拜占庭容错算法（BFT），PBFT 和 PoW 属于这一类。业务系统多数按 CFT 处理就够，区块链那种互不信任的场景才需要 BFT。</p>
+<h2 id="Basic-Paxos-流程"><a href="#Basic-Paxos-流程" class="headerlink" title="Basic Paxos 流程"></a>Basic Paxos 流程</h2><p>Basic Paxos 要解的问题很具体：几个节点就同一个值达成一致，且这个值一旦定下就不再改。它把参与的进程抽象成三种角色。</p>
+<p>提议者（Proposer）负责接入和协调，收到客户端请求后发起协商；接受者（Acceptor）负责投票和存储，对提议的值表态、把达成的值存下来；学习者（Learner）只接收最终结果并保存，不参与投票。一个节点可以同时扮演多个角色：收到请求的那个节点当提议者发起两阶段协商，随后它和其余节点一起充当接受者投票。把这三种角色拆开看，算法过程就是「协调—投票—存储」三段功能的组合。</p>
+<p>提案写成 <code>[n, v]</code>，n 是提案编号，v 是提议值。协商分两阶段进行，编号只在准备请求里出现，准备阶段不带提议值，这是容易搞混的地方。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">提案 = [编号 n, 值 v]</span><br><span class="line"></span><br><span class="line">阶段一 准备</span><br><span class="line">  提议者向所有接受者发送 Prepare(n)，不带值</span><br><span class="line">  接受者若 n 大于已响应的最大编号:</span><br><span class="line">    返回 尚无提案，或已通过的最大编号提案</span><br><span class="line">    承诺不再响应编号小于等于 n 的准备请求</span><br><span class="line">    承诺不通过编号小于 n 的提案</span><br><span class="line">  否则丢弃请求</span><br><span class="line"></span><br><span class="line">阶段二 接受</span><br><span class="line">  提议者收到大多数响应后:</span><br><span class="line">    取响应中编号最大的提案值，响应全空则用自身提议值</span><br><span class="line">    发送 Accept(n, v)</span><br><span class="line">  接受者若 n 不小于已承诺的最小编号，通过提案并通知学习者</span><br></pre></td></tr></table></figure>
+
+<p>用课程里的例子走一遍。三个节点 A、B、C，客户端 1 想给只读变量 X 赋值 3，编号取 1；客户端 2 想赋值 7，编号取 5。A、B 先收到编号 1 的准备请求，C 先收到编号 5 的。A、B 此前没通过任何提案，回「尚无提案」，并承诺不再响应编号小于等于 1 的准备请求；C 同样回复，承诺的门槛提到 5。随后 A、B 收到编号 5 的准备请求，5 大于它们此前的门槛，于是把承诺抬到 5；C 收到编号 1 的准备请求，1 小于它已经承诺的 5，直接丢弃。</p>
+<pre class="mermaid">
+sequenceDiagram
+    participant C1 as 客户端1
+    participant C2 as 客户端2
+    participant A as 节点A
+    participant B as 节点B
+    participant D as 节点C
+    C1-&gt;&gt;A: 准备请求 编号1
+    C1-&gt;&gt;B: 准备请求 编号1
+    C2-&gt;&gt;A: 准备请求 编号5
+    C2-&gt;&gt;B: 准备请求 编号5
+    C2-&gt;&gt;D: 准备请求 编号5
+    A--&gt;&gt;C1: 尚无提案 门槛抬到1
+    B--&gt;&gt;C1: 尚无提案 门槛抬到1
+    A--&gt;&gt;C2: 尚无提案 门槛抬到5
+    B--&gt;&gt;C2: 尚无提案 门槛抬到5
+    D--&gt;&gt;C2: 尚无提案 门槛抬到5
+    C1-&gt;&gt;A: 接受请求 1和3
+    C1-&gt;&gt;B: 接受请求 1和3
+    C2-&gt;&gt;A: 接受请求 5和7
+    C2-&gt;&gt;B: 接受请求 5和7
+    C2-&gt;&gt;D: 接受请求 5和7
+    A--&gt;&gt;C1: 拒绝 编号小于门槛5
+    B--&gt;&gt;C1: 拒绝 编号小于门槛5
+    A--&gt;&gt;C2: 通过 5和7
+    B--&gt;&gt;C2: 通过 5和7
+    D--&gt;&gt;C2: 通过 5和7
+</pre>
+
+<p>进入接受阶段，客户端 1 拿到了 A、B 两个响应，响应里都没有已通过的值，于是用自身的 3 发出 <code>[1, 3]</code>；客户端 2 拿到 A、B、C 的响应，同样都是空值，用自身的 7 发出 <code>[5, 7]</code>。三个节点收到 <code>[1, 3]</code> 时，编号 1 小于它们承诺的 5，拒绝；收到 <code>[5, 7]</code> 时编号达标，通过，X 的值就定在了 7。若集群里有学习者，接受者通过提案后会通知它们，学习者发现大多数接受者都通过了这个提案，也跟着接受并保存。</p>
+<h2 id="提案编号与多数派"><a href="#提案编号与多数派" class="headerlink" title="提案编号与多数派"></a>提案编号与多数派</h2><p>上面那一轮协商里，决定胜负的是提案编号。编号代表优先级，接受者据此守住三条承诺：编号小于等于已经响应过的准备请求，不再响应；编号小于响应过的准备请求，不再通过；此前通过过提案的，要在准备响应里把已通过的最大编号提案带回去。第三条是关键——后来的提案者能从中发现已经被选定的值，于是顺着这个值提交，保证共识不被推翻。</p>
+<pre class="mermaid">
+flowchart TD
+    A[&quot;收到准备请求 编号n&quot;] --&gt; B{&quot;n 大于已响应的最大编号?&quot;}
+    B --&gt;|&quot;是&quot;| C[&quot;回尚无提案或已通过的最大提案&quot;]
+    C --&gt; D[&quot;承诺不再响应编号小于等于n的准备请求&quot;]
+    D --&gt; E[&quot;承诺不通过编号小于n的提案&quot;]
+    B --&gt;|&quot;否&quot;| F[&quot;丢弃请求 不响应&quot;]
+</pre>
+
+<p>容错能力来自「大多数」这个约定。集群里少于一半的节点出故障，剩下的仍然构成大多数，协商照常推进。这和分布式事务里「所有节点都同意才算提交」的路子不同——那个原则在节点故障时会让整个集群卡住。用大多数取代全体，换来的是少数节点挂掉不影响服务。大多数这个门槛同时也构成约束：两个不同的值不可能各自拿到大多数通过票，所以已经定下的值不会被改写。</p>
+<p>需要说明的是，Basic Paxos 只就单个值达成共识，适合一次性赋值，比如只读变量。它的定位是基础算法，真正要处理「一系列值」的连续共识，得在它之上再搭一层。</p>
+<h2 id="Multi-Paxos-的优化"><a href="#Multi-Paxos-的优化" class="headerlink" title="Multi-Paxos 的优化"></a>Multi-Paxos 的优化</h2><p>把 Basic Paxos 反复执行，能不能解决连续定值？思路上可行，直接照搬却有两个麻烦。多个提议者同时提交时，提案会互相冲突，可能出现没有一个提议者拿到大多数准备响应的局面，协商失败后得重来。另外每次共识都要走准备、接受两轮 RPC，往返消息多，延迟在分布式系统里本就是痛点，重复执行会把这份开销放大。</p>
+<p>Multi-Paxos 用两招应对。第一招是引入领导者，让集群里只有一个提议者。提议者唯一，提案冲突的场景就不存在了。领导者怎么选，兰伯特的论文留白，具体实现得自己补——Chubby 的做法是执行一次 Basic Paxos 投票选出主节点，运行中靠不断续租延长租期，主节点故障就重新选。第二招是优化执行过程：领导者处于稳定状态时，序列里的命令数它最清楚，不必再通过准备请求去发现此前被大多数通过的值，可以直接指定提案值，跳过准备阶段进入接受阶段。</p>
+<pre class="mermaid">
+flowchart LR
+    subgraph &quot;反复执行 Basic Paxos&quot;
+        A1[&quot;多个提议者同时提案&quot;] --&gt; A2[&quot;准备阶段&quot;]
+        A2 --&gt; A3[&quot;接受阶段&quot;]
+        A3 --&gt; A4[&quot;提案冲突 协商失败重来&quot;]
+    end
+    subgraph &quot;引入领导者后&quot;
+        B1[&quot;领导者是唯一提议者&quot;] --&gt; B2[&quot;稳定时省掉准备阶段&quot;]
+        B2 --&gt; B3[&quot;直接进入接受阶段&quot;]
+        B3 --&gt; B4[&quot;往返更少 延迟更低&quot;]
+    end
+</pre>
+
+<p>Chubby 把这套思想落到了代码里：主节点作为唯一提议者，靠 Basic Paxos 选出、靠续租维持；稳定状态下省掉准备阶段；还补上了成员变更，让节点增减时集群平稳运行。为保证强一致，它把读操作也放在主节点上，客户端的读写都经主节点处理——写入时主节点执行 Basic Paxos，多数服务器接受后才回成功；读取时查本地数据直接返回。好处是写入成功后的读不会读到旧值，代价是写能力集中在单点，并发能力大致等于单机。容错上沿用大多数原则，能容忍少于一半节点故障。</p>
+<p>这里有个容易混淆的称呼。兰伯特提出的 Multi-Paxos 属于思想层面的构想，缺少算法过程和编程细节，具体到实现，各家的做法都不一样；而日常说的 Multi-Paxos 算法是个统称，指基于这套思想、用多个 Basic Paxos 实例就一系列值达成共识的一类算法，Chubby 的实现、Raft、ZAB 都算在其中。这个区别直接决定了落地时的态度：Basic Paxos 的正确性经过证明，Multi-Paxos 思想本身留了太多空白，自建一套算法的正确性无从保证。所以工程上更稳的选择是先用 Raft，等它确实满足不了需求，再回头考虑 Multi-Paxos 的定制与优化。</p>
+<h2 id="共识起点速查"><a href="#共识起点速查" class="headerlink" title="共识起点速查"></a>共识起点速查</h2><table>
+<thead>
+<tr>
+<th>问题</th>
+<th>机制</th>
+<th>关键参数</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>有节点发假消息</td>
+<td>口信消息型解法</td>
+<td>节点数 ≥ 3m+1，协商 m+1 轮</td>
+<td>节点随叛徒数线性增加</td>
+</tr>
+<tr>
+<td>有节点发假消息</td>
+<td>签名消息型解法</td>
+<td>签名不可伪造且可验证</td>
+<td>依赖可靠的签名机制</td>
+</tr>
+<tr>
+<td>单值如何定下</td>
+<td>Basic Paxos 两阶段</td>
+<td>提案编号、大多数响应</td>
+<td>每轮两次 RPC 往返</td>
+</tr>
+<tr>
+<td>连续定值冲突</td>
+<td>引入唯一领导者</td>
+<td>领导者选举与续租</td>
+<td>写集中到主节点</td>
+</tr>
+<tr>
+<td>减少协商开销</td>
+<td>稳定态省掉准备阶段</td>
+<td>领导者序列为最新</td>
+<td>领导切换时要退回完整流程</td>
+</tr>
+</tbody></table>
+<p>选型的分界线在环境是否可信：节点可信赖、只需防宕机和丢消息，走 CFT，用 Paxos 或 Raft；节点可能主动作恶、伪造消息，才需要 BFT。业务系统大多落在前一类。</p>
+<h2 id="小结与参考"><a href="#小结与参考" class="headerlink" title="小结与参考"></a>小结与参考</h2><p>共识问题的起点是「在最坏情况下怎么让大家意见一致」。拜占庭将军问题把这个最坏情况画了出来，两种解法分别靠人数和密码学压住叛徒，也划出了 BFT 与 CFT 的分界。Basic Paxos 在 CFT 这一侧给出了可证明的两阶段算法，靠提案编号的承诺和大多数原则，让已定的值不被推翻；代价是每轮两次 RPC、只能就单值共识。Multi-Paxos 用唯一领导者和跳过准备阶段把这套机制推进到连续定值，代价是写能力向主节点集中。Raft 与 ZAB 都是在它开出的路上往下走，后面两篇接着看它们各自做了什么取舍。</p>
+<p><strong>参考</strong></p>
+<ul>
+<li>《分布式协议与算法实战》</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2024/04/22/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%8C%EF%BC%89%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%B0%86%E5%86%9B%E9%97%AE%E9%A2%98%E4%B8%8E%20Paxos%E2%80%94%E2%80%94%E5%85%B1%E8%AF%86%E4%BB%8E%E5%93%AA%E9%87%8C%E8%B5%B7%E6%AD%A5/" title="分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步">https://xssdpgy.github.io/2024/04/22/分布式协议（二）拜占庭将军问题与 Paxos——共识从哪里起步/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" rel="tag"># 分布式</a>
+              <a href="/tags/Paxos/" rel="tag"># Paxos</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/03/31/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%80%EF%BC%89CAP%E3%80%81ACID%20%E4%B8%8E%20BASE%E2%80%94%E2%80%94%E4%B8%80%E8%87%B4%E6%80%A7%E5%8F%96%E8%88%8D%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%90%E6%A0%87/" rel="prev" title="分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标">
+      <i class="fa fa-chevron-left"></i> 分布式协议（一）CAP、ACID 与 BASE——一致性取舍的三个坐标
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2024/04/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%89%EF%BC%89Raft%E2%80%94%E2%80%94%E9%80%89%E4%B8%BB%E3%80%81%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4/" rel="next" title="分布式协议（三）Raft——选主、日志复制与成员变更">
+      分布式协议（三）Raft——选主、日志复制与成员变更 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8B%9C%E5%8D%A0%E5%BA%AD%E5%B0%86%E5%86%9B%E9%97%AE%E9%A2%98"><span class="nav-text">拜占庭将军问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Basic-Paxos-%E6%B5%81%E7%A8%8B"><span class="nav-text">Basic Paxos 流程</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8F%90%E6%A1%88%E7%BC%96%E5%8F%B7%E4%B8%8E%E5%A4%9A%E6%95%B0%E6%B4%BE"><span class="nav-text">提案编号与多数派</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Multi-Paxos-%E7%9A%84%E4%BC%98%E5%8C%96"><span class="nav-text">Multi-Paxos 的优化</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%B1%E8%AF%86%E8%B5%B7%E7%82%B9%E9%80%9F%E6%9F%A5"><span class="nav-text">共识起点速查</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93%E4%B8%8E%E5%8F%82%E8%80%83"><span class="nav-text">小结与参考</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">65</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">68</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : 'cdbf60431202eaf99074dd1d6891b146',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="引言前面顺着 Raft 往下走，会碰到一个绕不开的约束：领导者模型把写请求收在一处，单集群的接入能力约等于单机。业务量涨上来，就得把请求摊到多个集群。这一篇讲三种把系统摊开的办法——一致哈希决定请求落到哪个集群，Gossip 让节点之间把数据补齐，Quorum NWR 规定一次读写要碰几个副本。三者各管一层，谈不上谁替代谁，前提和代价也差得很远。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法">
+<meta property="og:url" content="https://xssdpgy.github.io/2024/05/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%9B%9B%EF%BC%89%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E3%80%81Gossip%20%E4%B8%8E%20Quorum%20NWR%E2%80%94%E2%80%94%E7%BB%95%E5%BC%80%E5%8D%95%E7%82%B9%E7%9A%84%E4%B8%89%E7%A7%8D%E5%8A%9E%E6%B3%95/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="引言前面顺着 Raft 往下走，会碰到一个绕不开的约束：领导者模型把写请求收在一处，单集群的接入能力约等于单机。业务量涨上来，就得把请求摊到多个集群。这一篇讲三种把系统摊开的办法——一致哈希决定请求落到哪个集群，Gossip 让节点之间把数据补齐，Quorum NWR 规定一次读写要碰几个副本。三者各管一层，谈不上谁替代谁，前提和代价也差得很远。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2024-05-29T13:26:28.000Z">
+<meta property="article:modified_time" content="2024-05-29T13:26:28.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="分布式">
+<meta property="article:tag" content="一致性">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2024/05/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%9B%9B%EF%BC%89%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E3%80%81Gossip%20%E4%B8%8E%20Quorum%20NWR%E2%80%94%E2%80%94%E7%BB%95%E5%BC%80%E5%8D%95%E7%82%B9%E7%9A%84%E4%B8%89%E7%A7%8D%E5%8A%9E%E6%B3%95/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/05/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%9B%9B%EF%BC%89%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E3%80%81Gossip%20%E4%B8%8E%20Quorum%20NWR%E2%80%94%E2%80%94%E7%BB%95%E5%BC%80%E5%8D%95%E7%82%B9%E7%9A%84%E4%B8%89%E7%A7%8D%E5%8A%9E%E6%B3%95/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-05-29 21:26:28" itemprop="dateCreated datePublished" datetime="2024-05-29T21:26:28+08:00">2024-05-29</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>4.2k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>4 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>前面顺着 Raft 往下走，会碰到一个绕不开的约束：领导者模型把写请求收在一处，单集群的接入能力约等于单机。业务量涨上来，就得把请求摊到多个集群。这一篇讲三种把系统摊开的办法——一致哈希决定请求落到哪个集群，Gossip 让节点之间把数据补齐，Quorum NWR 规定一次读写要碰几个副本。三者各管一层，谈不上谁替代谁，前提和代价也差得很远。</p>
+<span id="more"></span>
+
+<h2 id="取模寻址的迁移代价"><a href="#取模寻址的迁移代价" class="headerlink" title="取模寻址的迁移代价"></a>取模寻址的迁移代价</h2><p>分集群最直观的做法是加一层 Proxy：收到读写请求后，对 key 做哈希、按节点数取模，把请求转到对应集群。节点数固定时这套算法跑得很顺，问题出在节点数变动的时候。</p>
+<p>一个三节点集群里，<code>key-01</code> 的落点是 <code>hash(key-01) % 3 = 1</code>，也就是节点 A。加一个节点变成四节点后，同一个 key 的计算变成 <code>hash(key-01) % 4</code>，取模基数一改，落点大概率跟着变。再按新公式去查，请求会打到另一个节点，而数据还留在原来的 A 上。缩容时同理。</p>
+<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">go run ./hash.go -keys 10000000 -nodes 3 -new-nodes 4</span><br><span class="line"><span class="comment"># 74.999980%</span></span><br></pre></td></tr></table></figure>
+
+<p>要让它继续工作，只能按新公式把数据重新映射一遍。一千万 key、从 3 个节点扩到 4 个，需要迁移约 75% 的数据；从 10 个扩到 11 个，迁移比例升到 90.91%。节点越多，普通哈希的迁移量反而越大。这个代价在生产环境里很难接受。</p>
+<pre class="mermaid">
+flowchart LR
+    K[&quot;key-01&quot;] --&gt; M3[&quot;hash % 3 &#x3D; 1&quot;]
+    K --&gt; M4[&quot;hash % 4 &#x3D; X&quot;]
+    M3 --&gt; A[&quot;节点 A 存着数据&quot;]
+    M4 --&gt; B[&quot;节点 B 新的落点&quot;]
+    A --&gt; R[&quot;查 B 落空 需要全量重映射&quot;]
+</pre>
+
+<h2 id="一致哈希环与虚拟节点"><a href="#一致哈希环与虚拟节点" class="headerlink" title="一致哈希环与虚拟节点"></a>一致哈希环与虚拟节点</h2><p>一致哈希同样取模，模数从节点数换成 2^32。整个哈希值空间被组织成一个顺时针的环：正上方是 0，右侧依次递增，左侧第一个点是 2^32-1。节点按主机名等参数算哈希，落在环上某个位置；key 也算出环上位置，然后从这个位置顺时针走，遇到的第一个节点就是它的落点。</p>
+<pre class="mermaid">
+flowchart LR
+    H[&quot;key 算出哈希值&quot;] --&gt; P[&quot;落在环上某点&quot;]
+    P --&gt; W[&quot;顺时针行走&quot;]
+    W --&gt; Q{&quot;遇到第一个节点&quot;}
+    Q --&gt; A[&quot;key-01 落节点 A&quot;]
+    Q --&gt; B[&quot;key-02 落节点 B&quot;]
+    Q --&gt; C[&quot;key-03 落节点 C&quot;]
+</pre>
+
+<p>节点变动时，受影响的只有环上相邻区间。节点 C 宕机，<code>key-01</code>、<code>key-02</code> 的落点不变，只有落在 B 与 C 之间那段区间的 <code>key-03</code> 被重定位到 A；新增节点 D，同样只有 D 与前一节点之间的那段数据搬家。一千万 key 从 3 扩到 4，一致哈希只需迁移 24.3%；从 10 扩到 11，迁移量降到 6.48%。两种规模下都比普通哈希低一个量级。</p>
+<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">go run ./consistent-hash.go -keys 10000000 -nodes 3 -new-nodes 4</span><br><span class="line"><span class="comment"># 24.301550%</span></span><br></pre></td></tr></table></figure>
+
+<p>这里有个前提：节点够多、在环上分布得开。节点少的时候，环上的区间大小容易悬殊，大多数请求挤到少数节点上，出现冷热不均。虚拟节点用来抹平这一点——给每个真实节点算多个哈希位置，比如 <code>Node-A-01</code>、<code>Node-A-02</code>、<code>Node-B-01</code>，把一个节点摊成环上多个点。请求命中虚拟节点后，再映射回它背后的真实节点。</p>
+<p>虚拟节点解决的是分布问题，代价也明摆着：它终究挂在真实节点上，真实节点宕机，它那一组虚拟节点一起失效。一致哈希本身是路由寻址算法，适合 KV 存储内部这类简单场景，不需要维护复杂的路由信息；一旦涉及跨集群的数据迁移，迁移流程、过渡期的双读、CPU 峰值这些功课还得自己做。</p>
+<h2 id="Gossip-传播与反熵"><a href="#Gossip-传播与反熵" class="headerlink" title="Gossip 传播与反熵"></a>Gossip 传播与反熵</h2><p>有些系统对可用性的要求具体到这种程度：集群只剩一个节点，服务也要能跑。二阶段提交和 Raft 都要全部或多数节点在场，这种场景用不上它们。要在这里拿到最终一致，靠的是 Gossip——像流言一样，用随机、带传染性的方式把信息铺到全网。</p>
+<p>Gossip 有三种常用手段，课程里叫三板斧。</p>
+<p>直接邮寄最简单：节点把更新数据直接发给对方，发送失败就缓存下来重传。同步及时、实现容易，但缓存队列满了会丢数据，单靠它到不了最终一致。</p>
+<p>反熵是存储组件里用得最多的一种。熵指混乱程度，反熵就是节点之间定时交换数据、消除差异。具体有推、拉、推拉三种：推把自己所有副本发给对方，拉取对方所有副本来修自己，推拉两边一起修。因为要两两交换并比对全部数据，通讯成本很高，不适合频繁跑；可以用校验和先缩小比对范围。</p>
+<pre class="mermaid">
+flowchart LR
+    A[&quot;节点 A&quot;] --&gt;|直接邮寄| B[&quot;节点 B&quot;]
+    A --&gt;|反熵 交换全量| D[&quot;节点 D&quot;]
+    A --&gt;|谣言传播| E[&quot;活跃节点&quot;]
+    E --&gt;|继续传染| F[&quot;更多节点&quot;]
+</pre>
+
+<p>实际系统会在算法骨架上做取舍。自研 InfluxDB 里，一份副本由多个分片组成，缺失分两种：整个分片丢了，用 RPC 从别的节点拷过来；分片都在但里面的数据有差异，就得走一套闭环流程。做法是随机选一个起点，按顺时针顺序循环修复，每个节点算出自己有、下一个节点没有的差异数据发过去。走到最后，起点节点还要再对下一个节点修一次，把倒数第二个节点缺的那份差异补上。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">随机选起点 A</span><br><span class="line">A 算差异 → 修复 B</span><br><span class="line">B 算差异 → 修复 C</span><br><span class="line">C 算差异 → 修复 A</span><br><span class="line">A 再算差异 → 修复 B（补齐 C 有 B 无的数据）</span><br></pre></td></tr></table></figure>
+
+<p>这么绕一圈，是为了把收敛放进一个确定的时间窗，并非赌随机反熵在不确定时间内覆盖到所有节点——监控视图对不一致的容忍时间有限。反熵要做一致性对比、很吃性能，所以是否启用、检测间隔都做成可配置，按场景开关。</p>
+<p>谣言传播走的是另一条路：一个节点拿到新数据后转为活跃，周期性发给其他节点，收到数据的节点接着转发出去，直到全网都有。它带传染性，适合节点动态变化或数量较多的环境，Cassandra 用它维护集群节点状态。节点固定且数量不多时，反熵更省事；节点会变动时，谣言传播才派得上用场。</p>
+<h2 id="Quorum-NWR-参数"><a href="#Quorum-NWR-参数" class="headerlink" title="Quorum NWR 参数"></a>Quorum NWR 参数</h2><p>AP 型系统跑得好好的，业务突然要求数据写完立刻能读到，用来做实时分析。为这个临时需求另起一套系统或迁移数据都不划算。Quorum NWR 的做法是在原系统上加一层参数：调整写入和读取要覆盖的副本数，把一致性级别临时提上去。</p>
+<p>三个要素分别是 N、W、R。N 是副本数（复制因子），同一份数据存几份；W 是写一致性级别，成功更新 W 个副本才算写完；R 是读一致性级别，一次读取要读 R 个副本，返回其中最新的一份。副本数可以按数据自定义，不必等于节点数——同一集群里，一份数据存 2 个副本，另一份存 3 个，都允许。</p>
+<p>三节点、三副本的例子里把 W 和 R 都设成 2。写入时强制更新 A、C 两个副本就算成功，B 上可能还是旧值。客户端就算偏偏访问 B，因为 R&#x3D;2，读取时会连 B 带 A 或 C 一起读，返回的仍然是更新过的那份。关键不等式是 <code>W + R &gt; N</code>：读写副本集合必然有交集，交集里那份就是最新值。反过来 <code>W + R &lt; N</code> 只能保证最终一致，有读到旧值的可能。</p>
+<pre class="mermaid">
+flowchart LR
+    W[&quot;写 W&#x3D;2 更新 A 和 C&quot;] --&gt; R{&quot;读 R&#x3D;2&quot;}
+    R --&gt;|访问 B| B[&quot;B 上是旧值&quot;]
+    R --&gt;|同时读 C| C[&quot;C 上是新值&quot;]
+    B --&gt; P[&quot;取两份中最新的一份&quot;]
+    C --&gt; P
+    P --&gt; OK[&quot;返回新值&quot;]
+</pre>
+
+<p>InfluxDB 企业版把这套参数放在保留策略里，建策略时用 <code>replication</code> 指定副本数：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">create</span> retention policy &quot;rp_one_day&quot; <span class="keyword">on</span> &quot;telegraf&quot; duration <span class="number">1</span>d replication <span class="number">3</span></span><br></pre></td></tr></table></figure>
+
+<p>副本数被限制在节点数以内。副本数超过节点数，意味着同一个节点上放多份副本，机器故障时这几份一起受影响，冗余备份的意义就没了。写一致性级别支持四档：<code>any</code> 只要一个节点写入成功、或者数据进了 Hinted-handoff 缓存就算成功；<code>one</code> 要一个节点真正写入成功；<code>quorum</code> 要大部分节点成功；<code>all</code> 要全部节点成功。时序库的读操作常拉取大量数据，查询性能压力大，所以这一版没有读一致性级别，想要强一致就把写级别设成 <code>all</code>。</p>
+<p>N、W、R 怎么配，取决于想优化哪一头。W&#x3D;N 时写要等所有副本，读只碰一个就够，读性能好；R&#x3D;N 反过来，写轻松、读要收齐全部副本；W&#x3D;R&#x3D;(N+1)&#x2F;2 兼顾容错，能容忍 (N-1)&#x2F;2 个节点故障。</p>
+<h2 id="三种思路的边界"><a href="#三种思路的边界" class="headerlink" title="三种思路的边界"></a>三种思路的边界</h2><p>三种办法落在不同的层上，也各自带着前提和代价，放一起看才清楚该在哪一层动手。</p>
+<table>
+<thead>
+<tr>
+<th>办法</th>
+<th>解决的层面</th>
+<th>成立的前提</th>
+<th>要付的代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一致哈希</td>
+<td>请求路由、集群扩缩容</td>
+<td>节点可哈希、key 能映射到环</td>
+<td>节点少时冷热不均，要靠虚拟节点补；跨集群迁移仍需自己开发流程</td>
+</tr>
+<tr>
+<td>Gossip</td>
+<td>节点间的数据传播</td>
+<td>能容忍一段收敛时间</td>
+<td>反熵比对全量数据、通讯成本高；谣言传播有重复消息</td>
+</tr>
+<tr>
+<td>Quorum NWR</td>
+<td>单次读写的副本覆盖数</td>
+<td>副本数、读写级别可调</td>
+<td>W 调高牺牲写入可用性与延迟，R 调高牺牲读性能</td>
+</tr>
+</tbody></table>
+<p>一致哈希让请求知道去哪，Gossip 让节点之间把数据追齐，Quorum NWR 让一次读写按需要选一致强度。一个系统里三层往往同时在用，比如 KV 存储用一致哈希分片、分片内部靠 Raft 或者 Gossip 同步、再开放 NWR 参数给业务选。</p>
+<h2 id="小结与参考"><a href="#小结与参考" class="headerlink" title="小结与参考"></a>小结与参考</h2><p>单集群的性能天花板靠分集群突破，分集群之后首先要解决路由与迁移，一致哈希把扩容时的迁移量从大半压到一小部分。节点之间的数据补齐交给 Gossip：直接邮寄打底、反熵修存储副本、谣言传播应付动态节点。业务临时要强一致，不必重建系统，调 Quorum NWR 的 W、R 就能在原有 AP 系统上拿到。三种手段都能用，代价分别落在路由复杂度、后台通讯成本和读写性能上，按场景挑就好。</p>
+<p><strong>参考</strong>：《分布式协议与算法实战》</p>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2024/05/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%9B%9B%EF%BC%89%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E3%80%81Gossip%20%E4%B8%8E%20Quorum%20NWR%E2%80%94%E2%80%94%E7%BB%95%E5%BC%80%E5%8D%95%E7%82%B9%E7%9A%84%E4%B8%89%E7%A7%8D%E5%8A%9E%E6%B3%95/" title="分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法">https://xssdpgy.github.io/2024/05/29/分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" rel="tag"># 分布式</a>
+              <a href="/tags/%E4%B8%80%E8%87%B4%E6%80%A7/" rel="tag"># 一致性</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/04/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%B8%89%EF%BC%89Raft%E2%80%94%E2%80%94%E9%80%89%E4%B8%BB%E3%80%81%E6%97%A5%E5%BF%97%E5%A4%8D%E5%88%B6%E4%B8%8E%E6%88%90%E5%91%98%E5%8F%98%E6%9B%B4/" rel="prev" title="分布式协议（三）Raft——选主、日志复制与成员变更">
+      <i class="fa fa-chevron-left"></i> 分布式协议（三）Raft——选主、日志复制与成员变更
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2024/06/09/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%94%EF%BC%89ZAB%E2%80%94%E2%80%94%E6%93%8D%E4%BD%9C%E9%A1%BA%E5%BA%8F%E6%80%A7%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81/" rel="next" title="分布式协议（五）ZAB——操作顺序性怎么保证">
+      分布式协议（五）ZAB——操作顺序性怎么保证 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%96%E6%A8%A1%E5%AF%BB%E5%9D%80%E7%9A%84%E8%BF%81%E7%A7%BB%E4%BB%A3%E4%BB%B7"><span class="nav-text">取模寻址的迁移代价</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E7%8E%AF%E4%B8%8E%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9"><span class="nav-text">一致哈希环与虚拟节点</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Gossip-%E4%BC%A0%E6%92%AD%E4%B8%8E%E5%8F%8D%E7%86%B5"><span class="nav-text">Gossip 传播与反熵</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Quorum-NWR-%E5%8F%82%E6%95%B0"><span class="nav-text">Quorum NWR 参数</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E7%A7%8D%E6%80%9D%E8%B7%AF%E7%9A%84%E8%BE%B9%E7%95%8C"><span class="nav-text">三种思路的边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93%E4%B8%8E%E5%8F%82%E8%80%83"><span class="nav-text">小结与参考</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">65</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">68</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : '32cad4a441bf92ede5ca95783b7bc4da',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

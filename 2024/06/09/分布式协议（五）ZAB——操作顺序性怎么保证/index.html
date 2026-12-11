@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="引言用 ZooKeeper 做配置管理时，节点带父子关系：得先有 &#x2F;geekbang，才能建 &#x2F;geekbang&#x2F;time。这种先后依赖靠的是操作顺序性。Multi-Paxos 能让一组值达成共识，却管不了这些值的先后，直接拿它来实现 ZooKeeper 会出问题。这一篇从顺序丢失的场景讲起，看状态机为什么补不上这个缺口、Zab 用什么机制把顺序钉住，最后把它和 Raft 放在一起对照。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分布式协议（五）ZAB——操作顺序性怎么保证">
+<meta property="og:url" content="https://xssdpgy.github.io/2024/06/09/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%94%EF%BC%89ZAB%E2%80%94%E2%80%94%E6%93%8D%E4%BD%9C%E9%A1%BA%E5%BA%8F%E6%80%A7%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="引言用 ZooKeeper 做配置管理时，节点带父子关系：得先有 &#x2F;geekbang，才能建 &#x2F;geekbang&#x2F;time。这种先后依赖靠的是操作顺序性。Multi-Paxos 能让一组值达成共识，却管不了这些值的先后，直接拿它来实现 ZooKeeper 会出问题。这一篇从顺序丢失的场景讲起，看状态机为什么补不上这个缺口、Zab 用什么机制把顺序钉住，最后把它和 Raft 放在一起对照。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2024-06-09T15:08:35.000Z">
+<meta property="article:modified_time" content="2024-06-09T15:08:35.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="分布式">
+<meta property="article:tag" content="共识算法">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2024/06/09/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%94%EF%BC%89ZAB%E2%80%94%E2%80%94%E6%93%8D%E4%BD%9C%E9%A1%BA%E5%BA%8F%E6%80%A7%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>分布式协议（五）ZAB——操作顺序性怎么保证 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/06/09/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%94%EF%BC%89ZAB%E2%80%94%E2%80%94%E6%93%8D%E4%BD%9C%E9%A1%BA%E5%BA%8F%E6%80%A7%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分布式协议（五）ZAB——操作顺序性怎么保证
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-06-09 23:08:35" itemprop="dateCreated datePublished" datetime="2024-06-09T23:08:35+08:00">2024-06-09</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E5%88%86%E5%B8%83%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">分布式</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>3.5k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>3 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>用 ZooKeeper 做配置管理时，节点带父子关系：得先有 <code>/geekbang</code>，才能建 <code>/geekbang/time</code>。这种先后依赖靠的是操作顺序性。Multi-Paxos 能让一组值达成共识，却管不了这些值的先后，直接拿它来实现 ZooKeeper 会出问题。这一篇从顺序丢失的场景讲起，看状态机为什么补不上这个缺口、Zab 用什么机制把顺序钉住，最后把它和 Raft 放在一起对照。</p>
+<span id="more"></span>
+
+<h2 id="顺序性丢失的场景"><a href="#顺序性丢失的场景" class="headerlink" title="顺序性丢失的场景"></a>顺序性丢失的场景</h2><p>先看清 Multi-Paxos 的边界。它解决的是”指定序号的位置上最多只有一个指令被选定”，至于选定的是哪个指令，它并不关心。在一个三节点集群里，当前已选定指令的最大序号是 100，新指令从 101 开始。</p>
+<p>节点 A 作为领导者提议了 X、Y，因为网络故障，这两条指令只复制到了 A 自己。这时 A 故障，节点 B 当选。B 先作为学习者了解现状，能看到的最大序号是 100——A 那边选到 102 的日志随着 A 宕机看不见了。于是 B 从 101 重新开始，把客户端的指令 Z 复制到了 B、C。</p>
+<p>接着 B 也故障，A 恢复，重新选出领导者 C。C 做完学习阶段，发现 101、102 两个位置上的值是 Z、Y，再按这个结果去跑接受流程，最终定下来的就是 Z、Y。原本预期的 X、Y，绕了一圈变成了 Z、Y。</p>
+<pre class="mermaid">
+flowchart TD
+    S[&quot;领导者 A 提议 X 和 Y&quot;] --&gt; N[&quot;只复制到 A 网络故障&quot;]
+    N --&gt; F[&quot;A 故障 B 当选&quot;]
+    F --&gt; L[&quot;B 学习到最大序号 100&quot;]
+    L --&gt; Z[&quot;B 从 101 提议 Z 复制到 B 和 C&quot;]
+    Z --&gt; G[&quot;B 故障 A 恢复 C 当选&quot;]
+    G --&gt; M[&quot;C 学习发现 101 是 Z 102 是 Y&quot;]
+    M --&gt; R[&quot;顺序从 X Y 变成 Z Y&quot;]
+</pre>
+
+<p>放到 ZooKeeper 里，后果很具体。创建配置节点有先后：</p>
+<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">[zk: localhost:2181(CONNECTED) 7] create /geekbang 123</span><br><span class="line">Created /geekbang</span><br><span class="line">[zk: localhost:2181(CONNECTED) 8] create /geekbang/time 456</span><br><span class="line">Created /geekbang/time</span><br></pre></td></tr></table></figure>
+
+<p>如果顺序乱了，系统先执行创建 <code>/geekbang/time</code>，那一步会直接报 <code>Node does not exist: /geekbang/time</code>——父节点还没建。Zab 着力解决的正是这件事：达成共识之外，还要保住操作的先后顺序。</p>
+<p>这里补一句：Zab 论文里那段对 Paxos 的分析有争议。Multi-Paxos 只有一个领导者提议，并不存在多个提议者同时提交的情形，所以顺序丢失的根因在演示里被归错了。真正的原因在于 Multi-Paxos 实现的是一系列值的共识，它不关心最终定下的是哪个值，也不关心这些值的先后。兰伯特的理论提出得早，和实际场景结合得少，后来的 PBFT、Raft 都是在它上面做的改进。</p>
+<h2 id="状态机与确定性"><a href="#状态机与确定性" class="headerlink" title="状态机与确定性"></a>状态机与确定性</h2><p>要理解 Zab 的取舍，先把状态机说清楚。状态机指有限状态机，是一个处理一系列请求的功能模块，最大的特点是确定性：相同的输入，不管重复运行多少次，最终的内部状态和输出都相同。在 Word 里敲键盘是个现成的比喻——敲键的顺序决定文档里的文字，按同样的顺序敲，得到的文字一样。</p>
+<p>共识算法为什么需要它？Multi-Paxos、Raft 这类算法就一系列值达成共识，值一旦定了就不能改。可 KV 存储这类场景需要改数据，比如把 key X 的值改成 7。做法是提议一条新指令 <code>SET X = 7</code>，等它达成共识后提交给状态机执行，再查 X 就得到 7。状态机让”值可以变”这件事有了落点。</p>
+<p>不过状态机补不上顺序缺口。它只管按送来的指令执行，送到的是 Z、Y 还是 X、Y，它照单全收。顺序这件事得在达成共识之前的链路里解决，Zab 就是在这条链路上动手的。</p>
+<h2 id="原子广播与顺序保证"><a href="#原子广播与顺序保证" class="headerlink" title="原子广播与顺序保证"></a>原子广播与顺序保证</h2><p>Zab 并非共识算法，也并非基于状态机，而是一套基于主备模式的原子广播协议。原子广播可以理解成广播一组消息，且消息的顺序固定。</p>
+<p>主备模式就是一主多备：所有数据以主节点为准，主节点用简化版的二阶段提交把数据同步给备份节点。这里有个和 Raft 类似的优化——为了拿到分区容错能力，数据复制到大多数节点、也就是大多数备份准备好之后，领导者就进入提交执行阶段，通知备份执行提交，不必等全部节点。完整的二阶段提交要等所有参与者应答才进提交阶段，Zab 把门槛降到多数派，少数节点慢一点也挡不住写操作往前走，代价是这些落后节点短时间内数据不全。</p>
+<p>顺序性由几处机制合力保证。主备模式定下”一切以主节点为准”；FIFO 队列保证消息处理的先后；主节点把客户端请求转成日志项，按顺序复制到备份、按顺序提交。这几条加起来，后来的操作不会跑到当前操作前面，<code>/geekbang</code> 也就一定在 <code>/geekbang/time</code> 之前创建。</p>
+<pre class="mermaid">
+flowchart LR
+    C[&quot;客户端写请求&quot;] --&gt; M[&quot;主节点生成日志项&quot;]
+    M --&gt; Q[&quot;进入 FIFO 队列按序处理&quot;]
+    Q --&gt; R[&quot;按顺序复制到备份节点&quot;]
+    R --&gt; P{&quot;大多数节点已就绪&quot;}
+    P --&gt;|是| K[&quot;通知备份执行提交&quot;]
+    P --&gt;|否| W[&quot;等待更多副本应答&quot;]
+    K --&gt; D[&quot;各节点按同一顺序落地&quot;]
+</pre>
+
+<p>需要留意一个前提：Zab 和 ZooKeeper 的代码耦合在一起，没法单独拿出来用。工程上通常只需理解它的架构和基础原理，不必深究代码细节。</p>
+<h2 id="日志完备与主备切换"><a href="#日志完备与主备切换" class="headerlink" title="日志完备与主备切换"></a>日志完备与主备切换</h2><p>主节点故障后的选主规则，是顺序性能不能守住的关键。Zab 要求只有日志最完备的节点才能当选新主。日志最完备意味着它包含了所有已经提交的日志，由它接手，已经提交的那些日志就不会被改写。</p>
+<pre class="mermaid">
+flowchart TD
+    F[&quot;主节点崩溃&quot;] --&gt; E[&quot;候选节点参与选举&quot;]
+    E --&gt; J{&quot;谁拥有全部已提交日志&quot;}
+    J --&gt;|日志最完备| W[&quot;当选新主&quot;]
+    J --&gt;|日志有缺失| O[&quot;继续追赶日志&quot;]
+    W --&gt; S[&quot;以新主日志为准继续广播&quot;]
+    S --&gt; G[&quot;已提交的操作保持原顺序&quot;]
+</pre>
+
+<p>新主当选之后还有一步：以自己这份最完备的日志为准，把落后节点补齐，再继续对外广播。写操作必须在主节点上执行，这是强领导者模型的直接结果。读操作落在备份节点上就未必能读到最新数据——备份的同步可能还没追上，这类请求要么转发给主节点，要么先确认备份已经对齐。</p>
+<p>这条规则和 Raft 的选主限制对得上：两边都要求日志连续、都以领导者的日志为准、都只让日志最全的节点上位。差别在目标——Zab 要的是操作顺序性，Raft 的设计目标还往前一步，指向线性一致性。两个目标都要求日志按序提交、已提交的部分不再变，所以它们最后走到了相近的实现上。</p>
+<p>顺带回答一个常问的问题：ZooKeeper 当初为何没选 Raft。时间线摆在那儿——Raft 到 2013 年才正式提出，而 ZooKeeper 在 2007 年开发，那时还没有 Raft 可用。</p>
+<h2 id="Zab-与-Raft-对照"><a href="#Zab-与-Raft-对照" class="headerlink" title="Zab 与 Raft 对照"></a>Zab 与 Raft 对照</h2><p>把两者的异同摆在一起，更容易看清各自的位置。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Zab</th>
+<th>Raft</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>定位</td>
+<td>基于主备模式的原子广播协议</td>
+<td>共识算法</td>
+</tr>
+<tr>
+<td>核心目标</td>
+<td>操作的顺序性</td>
+<td>线性一致性，含顺序性</td>
+</tr>
+<tr>
+<td>日志模型</td>
+<td>以主节点为准、日志连续</td>
+<td>以领导者为准、日志连续</td>
+</tr>
+<tr>
+<td>提交条件</td>
+<td>复制到大多数节点后可提交</td>
+<td>复制到多数派后提交</td>
+</tr>
+<tr>
+<td>选主限制</td>
+<td>日志最完备者才能当选</td>
+<td>日志最完备者才能当选</td>
+</tr>
+<tr>
+<td>与代码关系</td>
+<td>和 ZooKeeper 耦合，不能独立使用</td>
+<td>算法独立，可自行实现</td>
+</tr>
+</tbody></table>
+<p>从实质看，Zab 靠强领导者模型加按序提交日志拿到顺序性；共识算法那边靠提议新指令、达成共识后交给状态机执行来修改数据。两者解决的是相邻但不同的问题，这也是它们机制相近却又各归各类的原因。</p>
+<h2 id="小结与参考"><a href="#小结与参考" class="headerlink" title="小结与参考"></a>小结与参考</h2><p>ZooKeeper 的节点有父子依赖，光就值达成共识不够，还得保住操作的先后。Multi-Paxos 只管每个位置定一个值，定的是哪个、什么顺序都不管，于是 X、Y 可能在故障切换后变成 Z、Y。Zab 用主备模式、FIFO 队列和”日志最完备者当选”把顺序钉住，复制到大多数就提交则兼顾了分区容错。它和 Raft 在日志连续、以领导者为准、选主限制上高度相似，根源在于两者都要防止已提交日志被改写。</p>
+<p><strong>参考</strong>：《分布式协议与算法实战》</p>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2024/06/09/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E4%BA%94%EF%BC%89ZAB%E2%80%94%E2%80%94%E6%93%8D%E4%BD%9C%E9%A1%BA%E5%BA%8F%E6%80%A7%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81/" title="分布式协议（五）ZAB——操作顺序性怎么保证">https://xssdpgy.github.io/2024/06/09/分布式协议（五）ZAB——操作顺序性怎么保证/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" rel="tag"># 分布式</a>
+              <a href="/tags/%E5%85%B1%E8%AF%86%E7%AE%97%E6%B3%95/" rel="tag"># 共识算法</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2024/05/29/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%9B%9B%EF%BC%89%E4%B8%80%E8%87%B4%E5%93%88%E5%B8%8C%E3%80%81Gossip%20%E4%B8%8E%20Quorum%20NWR%E2%80%94%E2%80%94%E7%BB%95%E5%BC%80%E5%8D%95%E7%82%B9%E7%9A%84%E4%B8%89%E7%A7%8D%E5%8A%9E%E6%B3%95/" rel="prev" title="分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法">
+      <i class="fa fa-chevron-left"></i> 分布式协议（四）一致哈希、Gossip 与 Quorum NWR——绕开单点的三种办法
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/2024/06/27/%E5%88%86%E5%B8%83%E5%BC%8F%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%85%AD%EF%BC%89PBFT%20%E4%B8%8E%20PoW%E2%80%94%E2%80%94%E8%8A%82%E7%82%B9%E4%BD%9C%E6%81%B6%E6%97%B6%E8%BF%98%E8%83%BD%E8%BE%BE%E6%88%90%E4%B8%80%E8%87%B4%E5%90%97/" rel="next" title="分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗">
+      分布式协议（六）PBFT 与 PoW——节点作恶时还能达成一致吗 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%A1%BA%E5%BA%8F%E6%80%A7%E4%B8%A2%E5%A4%B1%E7%9A%84%E5%9C%BA%E6%99%AF"><span class="nav-text">顺序性丢失的场景</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8A%B6%E6%80%81%E6%9C%BA%E4%B8%8E%E7%A1%AE%E5%AE%9A%E6%80%A7"><span class="nav-text">状态机与确定性</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8E%9F%E5%AD%90%E5%B9%BF%E6%92%AD%E4%B8%8E%E9%A1%BA%E5%BA%8F%E4%BF%9D%E8%AF%81"><span class="nav-text">原子广播与顺序保证</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%97%A5%E5%BF%97%E5%AE%8C%E5%A4%87%E4%B8%8E%E4%B8%BB%E5%A4%87%E5%88%87%E6%8D%A2"><span class="nav-text">日志完备与主备切换</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Zab-%E4%B8%8E-Raft-%E5%AF%B9%E7%85%A7"><span class="nav-text">Zab 与 Raft 对照</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93%E4%B8%8E%E5%8F%82%E8%80%83"><span class="nav-text">小结与参考</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">65</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">68</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : 'c47601999393ed04d7d21e6aac7a645d',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>
