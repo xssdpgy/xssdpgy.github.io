@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+<link rel="stylesheet" href="/lib/font-awesome/css/all.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"xssdpgy.github.io","root":"/","scheme":"Pisces","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":true,"mediumzoom":false,"lazyload":true,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":true,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证 上一篇讲的是”换运行时”和四轮优化：把 Python 换成 JVM，吞吐从 245 推到 350 req&#x2F;s。这一篇回到更靠前的问题——判定内核为什么自己写、算子怎么收敛、以及怎么证明它能覆盖业务规则，而不是”跑通了几个用例”。  一、取舍：三条路线，只有一条合适1.1 候选路线做规则引擎时，能选的路线其实只有三条：">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证">
+<meta property="og:url" content="https://xssdpgy.github.io/2026/12/18/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%88%E4%BA%8C%EF%BC%89%EF%BC%9A%E8%87%AA%E7%A0%94%E5%86%85%E6%A0%B8%E7%9A%84%E5%8F%96%E8%88%8D%E3%80%81%E7%AE%97%E5%AD%90%E4%B8%8E%E8%A6%86%E7%9B%96%E5%BA%A6%E9%AA%8C%E8%AF%81/index.html">
+<meta property="og:site_name" content="雪山上的蒲公英">
+<meta property="og:description" content="Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证 上一篇讲的是”换运行时”和四轮优化：把 Python 换成 JVM，吞吐从 245 推到 350 req&#x2F;s。这一篇回到更靠前的问题——判定内核为什么自己写、算子怎么收敛、以及怎么证明它能覆盖业务规则，而不是”跑通了几个用例”。  一、取舍：三条路线，只有一条合适1.1 候选路线做规则引擎时，能选的路线其实只有三条：">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E8%87%AA%E7%A0%94-%E5%88%A4%E5%AE%9A%E9%93%BE%E8%B7%AF%E5%9B%9B%E9%98%B6%E6%AE%B5.png">
+<meta property="article:published_time" content="2026-12-18T03:28:42.000Z">
+<meta property="article:modified_time" content="2026-12-18T03:28:42.000Z">
+<meta property="article:author" content="Zang JinFeng">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="规则引擎">
+<meta property="article:tag" content="架构选型">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E8%87%AA%E7%A0%94-%E5%88%A4%E5%AE%9A%E9%93%BE%E8%B7%AF%E5%9B%9B%E9%98%B6%E6%AE%B5.png">
+
+<link rel="canonical" href="https://xssdpgy.github.io/2026/12/18/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%88%E4%BA%8C%EF%BC%89%EF%BC%9A%E8%87%AA%E7%A0%94%E5%86%85%E6%A0%B8%E7%9A%84%E5%8F%96%E8%88%8D%E3%80%81%E7%AE%97%E5%AD%90%E4%B8%8E%E8%A6%86%E7%9B%96%E5%BA%A6%E9%AA%8C%E8%AF%81/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证 | 雪山上的蒲公英</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+<link rel="alternate" href="/atom.xml" title="雪山上的蒲公英" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">雪山上的蒲公英</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">JinFeng's Blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="搜索..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2026/12/18/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%88%E4%BA%8C%EF%BC%89%EF%BC%9A%E8%87%AA%E7%A0%94%E5%86%85%E6%A0%B8%E7%9A%84%E5%8F%96%E8%88%8D%E3%80%81%E7%AE%97%E5%AD%90%E4%B8%8E%E8%A6%86%E7%9B%96%E5%BA%A6%E9%AA%8C%E8%AF%81/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-18 11:28:42" itemprop="dateCreated datePublished" datetime="2026-12-18T11:28:42+08:00">2026-12-18</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%8A%80%E6%9C%AF/" itemprop="url" rel="index"><span itemprop="name">技术</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>7.8k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>7 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h1 id="Java-做规则引擎（二）：自研内核的取舍、算子与覆盖度验证"><a href="#Java-做规则引擎（二）：自研内核的取舍、算子与覆盖度验证" class="headerlink" title="Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证"></a>Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证</h1><blockquote>
+<p>上一篇讲的是”换运行时”和四轮优化：把 Python 换成 JVM，吞吐从 245 推到 350 req&#x2F;s。这一篇回到更靠前的问题——判定内核为什么自己写、算子怎么收敛、以及怎么证明它能覆盖业务规则，而不是”跑通了几个用例”。</p>
+</blockquote>
+<h2 id="一、取舍：三条路线，只有一条合适"><a href="#一、取舍：三条路线，只有一条合适" class="headerlink" title="一、取舍：三条路线，只有一条合适"></a>一、取舍：三条路线，只有一条合适</h2><h3 id="1-1-候选路线"><a href="#1-1-候选路线" class="headerlink" title="1.1 候选路线"></a>1.1 候选路线</h3><p>做规则引擎时，能选的路线其实只有三条：</p>
+<table>
+<thead>
+<tr>
+<th>路线</th>
+<th>形态</th>
+<th>谁来干脏活</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A. 纯现成引擎</td>
+<td>CEL &#x2F; Drools &#x2F; Aviator 直接执行规则</td>
+<td>引擎只负责喂数据</td>
+</tr>
+<tr>
+<td>B. 编排 + 现成引擎</td>
+<td>引擎算表达式，Java 负责取数、状态、证据</td>
+<td>一半一半</td>
+</tr>
+<tr>
+<td>C. 自研受限 AST</td>
+<td>中文 DSL → AST → 解释器</td>
+<td>全部自己兜</td>
+</tr>
+</tbody></table>
+<p>我们最终走的是 C，但不是因为”自研更酷”，而是因为 A 和 B 的成本项算下来并不划算。</p>
+<h3 id="1-2-现成引擎能给什么"><a href="#1-2-现成引擎能给什么" class="headerlink" title="1.2 现成引擎能给什么"></a>1.2 现成引擎能给什么</h3><p>CEL 这类引擎的价值很明确：<strong>成熟的表达式求值</strong>。比较、算术、逻辑、集合、字符串、正则、类型转换，加上 <code>exists</code> &#x2F; <code>all</code> &#x2F; <code>map</code> &#x2F; <code>filter</code> 这组宏，覆盖了”算”这一层；沙箱、无副作用、非图灵完备的约束也现成。</p>
+<p>Drools 更强一层：RETE 网络、规则优先级、事实插入与撤回、状态机会话，适合”大量规则互相触发、需要增量推理”的场景。</p>
+<p>但这些能力和我们的判定形态并不完全重合。拿手头这一套三十余条审核规则做统计，判定脚本里出现频率最高的原语是：</p>
+<table>
+<thead>
+<tr>
+<th>原语</th>
+<th align="right">覆盖规则数（约）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>条件分支（当…时…否则）</td>
+<td align="right">31 &#x2F; 34</td>
+</tr>
+<tr>
+<td>存在不满足</td>
+<td align="right">30 &#x2F; 34</td>
+</tr>
+<tr>
+<td>计数</td>
+<td align="right">30 &#x2F; 34</td>
+</tr>
+<tr>
+<td>求和</td>
+<td align="right">30 &#x2F; 34</td>
+</tr>
+<tr>
+<td>属于（成员判断）</td>
+<td align="right">22 &#x2F; 34</td>
+</tr>
+<tr>
+<td>存在满足</td>
+<td align="right">17 &#x2F; 34</td>
+</tr>
+<tr>
+<td>取最值</td>
+<td align="right">3 &#x2F; 34</td>
+</tr>
+</tbody></table>
+<p>把这张表和 CEL 的能力对一下，结论就出来了：</p>
+<table>
+<thead>
+<tr>
+<th>能力</th>
+<th>CEL 现状</th>
+<th>我们的用法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>比较、逻辑、<code>in</code></td>
+<td>语言运算符，标准能力</td>
+<td>高频，直接用</td>
+</tr>
+<tr>
+<td>存在满足 &#x2F; 不满足</td>
+<td><code>exists</code> 宏</td>
+<td>高频，但需先把关系路径物化成集合</td>
+</tr>
+<tr>
+<td>条件分支</td>
+<td><code>?:</code> 三元</td>
+<td>高频，可直接用</td>
+</tr>
+<tr>
+<td>计数、求和</td>
+<td><strong>标准库没有</strong> <code>count</code> &#x2F; <code>sum</code></td>
+<td>30 &#x2F; 34 条规则都在用</td>
+</tr>
+<tr>
+<td>取最值</td>
+<td>核心库没有，需扩展</td>
+<td>少量使用</td>
+</tr>
+<tr>
+<td>金额、比例</td>
+<td>只有 <code>int64</code> &#x2F; <code>double</code>，没有 decimal &#x2F; money</td>
+<td>全部金额判定</td>
+</tr>
+<tr>
+<td>缺数 → 不适用</td>
+<td>没有这个概念，只有 error</td>
+<td>全部规则</td>
+</tr>
+<tr>
+<td>证据与解释链路</td>
+<td>没有</td>
+<td>对外承诺的能力</td>
+</tr>
+<tr>
+<td>多跳关系路径取数</td>
+<td>没有</td>
+<td>全部集合类判定</td>
+</tr>
+</tbody></table>
+<p>也就是说，现成引擎覆盖的是”算”，我们缺的是”判定”。而判定主体——聚合、金额精度、缺数语义——恰好都不在覆盖范围内。</p>
+<h3 id="1-3-路线-B-为什么也不行"><a href="#1-3-路线-B-为什么也不行" class="headerlink" title="1.3 路线 B 为什么也不行"></a>1.3 路线 B 为什么也不行</h3><p>“Java 编排 + 现成引擎算表达式”看起来是折中，实际是把问题搬了个位置：</p>
+<ul>
+<li><strong>语义分两层</strong>：表达式归引擎，缺数、单位、路径归编排层。同一条规则的行为要跨两层读，出问题先得判断是哪一层的锅。</li>
+<li><strong>适配错位</strong>：金额要映射成 decimal 还是 long 分？日期差要引擎算还是外层算？每个映射都是一次口径决策，而且会散落在几十处调用里。</li>
+<li><strong>对账翻倍</strong>：引擎的行为要对账一次，编排层的行为还要对账一次，两层交界处再对账一次。</li>
+</ul>
+<p>Drools 同理：RETE 的优势是”规则之间互相触发”，而我们的规则是<strong>一条规则独立判定一个对象</strong>，规则之间没有链式推理。用不上 RETE，却要背它的会话管理、事实生命周期和规则编译开销。</p>
+<h3 id="1-4-自研的真实理由"><a href="#1-4-自研的真实理由" class="headerlink" title="1.4 自研的真实理由"></a>1.4 自研的真实理由</h3><p>三条，按权重排序：</p>
+<ol>
+<li><strong>问题规模小到框架成了主项。</strong> 编译出来的算子几乎都是 <code>a == b</code>、<code>a in b</code>、<code>a + b</code> 这种叶子形态。每次求值都要构造变量容器、做类型包装，相对微秒级的叶子运算，这层开销就是主体。</li>
+<li><strong>领域语义超出表达式能力。</strong> 三值判定（成立 &#x2F; 不成立 &#x2F; 未知）、”缺数据”必须和”数据为假”分开、金额必须精确十进制、每条判定要能回传结构化证据。这些不管选哪个引擎，都得在外面再包一层；包完之后，引擎只剩下最薄的一层。</li>
+<li><strong>表达式来自业务配置，安全边界必须自己拿着。</strong> 白名单算子、无 IO、无反射、无副作用，长度 &#x2F; 深度 &#x2F; 步数全部限额。自己写解析器，限额和错误定位都在手里；用现成引擎，要么接受它的沙箱假设，要么再套一层校验。</li>
+</ol>
+<h3 id="1-5-什么时候该反过来选"><a href="#1-5-什么时候该反过来选" class="headerlink" title="1.5 什么时候该反过来选"></a>1.5 什么时候该反过来选</h3><p>自研不是政治正确。三条边界写在这里，方便以后推翻自己：</p>
+<table>
+<thead>
+<tr>
+<th>规则形态</th>
+<th>更合适的选择</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>扁平事实 + 纯布尔表达式</td>
+<td>CEL，省掉整个解析器</td>
+</tr>
+<tr>
+<td>规则之间互相触发、需要时间窗口</td>
+<td>Drools &#x2F; CEP</td>
+</tr>
+<tr>
+<td>业务方要自己写长表达式、函数和宏</td>
+<td>CEL + 扩展库</td>
+</tr>
+<tr>
+<td>大量小叶子表达式 + 重领域编排</td>
+<td>自研受限 AST（本文）</td>
+</tr>
+</tbody></table>
+<h2 id="二、算子：把业务语言压成有限原语"><a href="#二、算子：把业务语言压成有限原语" class="headerlink" title="二、算子：把业务语言压成有限原语"></a>二、算子：把业务语言压成有限原语</h2><h3 id="2-1-原语全景"><a href="#2-1-原语全景" class="headerlink" title="2.1 原语全景"></a>2.1 原语全景</h3><p>自研的第一件事不是写解析器，而是**定义清楚”能表达什么”**。我们的原语分八组：</p>
+<table>
+<thead>
+<tr>
+<th>分组</th>
+<th>原语</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>逻辑</td>
+<td>且、或、不成立</td>
+</tr>
+<tr>
+<td>比较</td>
+<td>等于、不等于、大于、大于等于、小于、小于等于、属于、不属于</td>
+</tr>
+<tr>
+<td>算术</td>
+<td>加、减、乘、除、取负、取最大值 &#x2F; 最小值</td>
+</tr>
+<tr>
+<td>存在性与谓词</td>
+<td>存在、不存在、为真、为假</td>
+</tr>
+<tr>
+<td>分支与范围</td>
+<td>当…时…否则、仅当…时…</td>
+</tr>
+<tr>
+<td>集合关系</td>
+<td>包含全部、包含任一（及两种取反）</td>
+</tr>
+<tr>
+<td>逐项与聚合</td>
+<td>存在满足、全部满足、存在不满足、计数、去重计数、求和、去重求和</td>
+</tr>
+<tr>
+<td>日期</td>
+<td>日期 ± 时长、日期 − 日期、相差天数 &#x2F; 月数 &#x2F; 年数</td>
+</tr>
+</tbody></table>
+<p>这套原语大约二十来个，够表达当前所有审核规则，且全部可枚举——这一点很重要：<strong>可枚举意味着可以做静态校验，也意味着可以逐条写测试</strong>。</p>
+<h3 id="2-2-语法设计的三条原则"><a href="#2-2-语法设计的三条原则" class="headerlink" title="2.2 语法设计的三条原则"></a>2.2 语法设计的三条原则</h3><p><strong>第一，中文 DSL 面向业务可读，编码与写法分离。</strong></p>
+<p>规则最终是业务和审计要看的，所以表达式用中文写：<code>对 &#123;property_1&#125; 存在不满足 (&#123;condition_1&#125;)</code>。但解析器和执行器只认规范编码（<code>exists_unsatisfy</code>），中文写法放在 <code>syntax.json</code> 里做别名映射。加同义词只改配置，不改语义：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;keywords&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;aggregate_sum&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;aliases&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;求合计&quot;</span><span class="punctuation">,</span> <span class="string">&quot;求总和&quot;</span><span class="punctuation">]</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;when&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;aliases&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;当&quot;</span><span class="punctuation">,</span> <span class="string">&quot;假如&quot;</span><span class="punctuation">]</span> <span class="punctuation">&#125;</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>这条边界的价值在长期维护：说法可以随业务改，语义不能随说法漂。</p>
+<p><strong>第二，判定文档分层，引用显式化。</strong></p>
+<p>一条规则的中间态不是一整段字符串，而是五个命名空间：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;property&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;property_1&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;steps&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;…关系路径…&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span> <span class="attr">&quot;propertyCode&quot;</span><span class="punctuation">:</span> <span class="string">&quot;amount&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;value&quot;</span><span class="punctuation">:</span>    <span class="punctuation">&#123;</span> <span class="attr">&quot;value_1&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;type&quot;</span><span class="punctuation">:</span> <span class="string">&quot;money&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;unit&quot;</span><span class="punctuation">:</span> <span class="string">&quot;万元&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;value&quot;</span><span class="punctuation">:</span> <span class="number">1000</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;formula&quot;</span><span class="punctuation">:</span>  <span class="punctuation">&#123;</span> <span class="attr">&quot;formula_3&quot;</span><span class="punctuation">:</span> <span class="string">&quot;当 (&#123;property_2&#125; 属于 &#123;value_2&#125;) 时 (&#123;value_3&#125;) 否则 (&#123;value_4&#125;)&quot;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;condition&quot;</span><span class="punctuation">:</span><span class="punctuation">&#123;</span> <span class="attr">&quot;condition_1&quot;</span><span class="punctuation">:</span> <span class="string">&quot;&#123;property_3&#125; 小于等于 &#123;formula_3&#125;&quot;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;sentence&quot;</span><span class="punctuation">:</span> <span class="string">&quot;&#123;condition_1&#125;&quot;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>好处是每段表达式都能被单独引用、单独校验、单独展示。代价是要做引用解析和环检测——这两件事放在编译期做，成本很低。</p>
+<p><strong>第三，句式收敛，不做通用语言。</strong></p>
+<p>明确不支持的：变量赋值、循环、自定义函数、字符串处理、任意脚本。没有这些，表达式就永远是可终止、可静态分析的；有了这些，引擎就变成了一门需要沙箱和资源配额的脚本语言，收益却很小。</p>
+<p>配置能力的边界也写清楚：</p>
+<table>
+<thead>
+<tr>
+<th>需求</th>
+<th>能否只改配置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>比较词 &#x2F; 关键字同义词</td>
+<td>可以</td>
+</tr>
+<tr>
+<td>已有语义的新写法</td>
+<td>可以</td>
+</tr>
+<tr>
+<td>新句式（新的逐项、归集、分支结构）</td>
+<td>不可以，要改解析器</td>
+</tr>
+<tr>
+<td>新算子语义（区间内、约等于）</td>
+<td>不可以，要补执行逻辑与证据文案</td>
+</tr>
+</tbody></table>
+<h3 id="2-3-三值：未知不是-false"><a href="#2-3-三值：未知不是-false" class="headerlink" title="2.3 三值：未知不是 false"></a>2.3 三值：未知不是 false</h3><p>这是自研内核里最值得单独讲的一块。</p>
+<p>业务判定的结论天然有三种：<strong>成立 &#x2F; 不成立 &#x2F; 无法判断</strong>。第三种不是异常，是正常结果——字段没填、子表没采、关系没配，都会落到”无法判断”。如果把它当成 <code>false</code>，规则会显示”通过”；当成 <code>true</code>，会误报命中。两种都是审计事故。</p>
+<p>所以求值器内部用三值逻辑：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 三值&quot;且&quot;：任一侧确定 false 就是 false，只有都无法决定时才向上抛未知</span></span><br><span class="line">Outcome <span class="title function_">and</span><span class="params">(Outcome left, Outcome right)</span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (left == FALSE || right == FALSE) <span class="keyword">return</span> FALSE;</span><br><span class="line">    <span class="keyword">if</span> (left == TRUE  &amp;&amp; right == TRUE)  <span class="keyword">return</span> TRUE;</span><br><span class="line">    <span class="keyword">return</span> UNKNOWN;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 三值&quot;或&quot;对称</span></span><br><span class="line">Outcome <span class="title function_">or</span><span class="params">(Outcome left, Outcome right)</span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (left == TRUE  || right == TRUE)  <span class="keyword">return</span> TRUE;</span><br><span class="line">    <span class="keyword">if</span> (left == FALSE &amp;&amp; right == FALSE) <span class="keyword">return</span> FALSE;</span><br><span class="line">    <span class="keyword">return</span> UNKNOWN;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>关键在于<strong>短路不放大缺数</strong>：<code>false 且 未知</code> 是 <code>false</code>，<code>true 或 未知</code> 是 <code>true</code>。否则一个无关字段的缺失，就能把整条规则拖成”无法判断”。</p>
+<p>还有几个必须钉死的细节：</p>
+<ul>
+<li><strong>显式 null 与缺键同等处理</strong>。不能把”值没给”当成”值不存在”，<code>存在</code> &#x2F; <code>不存在</code> 在这种情况都要返回无法判断，而不是猜。</li>
+<li><strong>空集合与未提供是两回事</strong>。显式传了空数组，是”确认没有”，计数为 0、存在性为 false；完全没提供，是”数据缺失”，引用即无法判断。</li>
+<li><strong>适用范围单独表达</strong>。<code>仅当 (适用范围) 时 (检查条件)</code>：适用范围不满足时返回”不适用”，但原因码是 <code>OUT_OF_SCOPE</code> 且不携带缺失事实——这和”缺数据”必须区分开，否则统计口径会混。</li>
+</ul>
+<p>这一块的设计原则可以浓缩成一句：<strong>宁可返回”判不了”，也不要替业务猜。</strong></p>
+<h3 id="2-4-类型与单位：宁可报错，不要静默转换"><a href="#2-4-类型与单位：宁可报错，不要静默转换" class="headerlink" title="2.4 类型与单位：宁可报错，不要静默转换"></a>2.4 类型与单位：宁可报错，不要静默转换</h3><ul>
+<li>金额统一 <code>BigDecimal</code>，除法 <code>MathContext(28)</code>、<code>HALF_UP</code>；金额常量按单位换算到元（万元 ×10000），比例换算到小数（% → 0.01）。事实侧保持原值，不重复换算。</li>
+<li>日期、日期时间、时长各自成域，同域可比较、可加减；跨域比较直接报类型错误。</li>
+<li>布尔只支持相等，不参与排序，也不参与取最值。</li>
+<li>唯一的宽松点是”数字字符串与数值比较”：<code>&quot;10&quot; &gt; 9</code> 成立，因为上游数据源经常把数字存成字符串；但两侧都是字符串时仍按字典序，不做隐式数值化。</li>
+</ul>
+<p>这些规则看起来琐碎，但它们决定了同一份规则在不同数据源上会不会给出两个答案。</p>
+<h2 id="三、两块实现"><a href="#三、两块实现" class="headerlink" title="三、两块实现"></a>三、两块实现</h2><p>先把整条链路摊开。一次判定要经过四个阶段：前两个阶段决定”能不能判”，后两个阶段决定”判成什么、理由怎么说”。</p>
+<p><img data-src="https://pictures-blog.oss-cn-beijing.aliyuncs.com/pic_bed/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%E8%87%AA%E7%A0%94-%E5%88%A4%E5%AE%9A%E9%93%BE%E8%B7%AF%E5%9B%9B%E9%98%B6%E6%AE%B5.png" alt="判定链路的四个阶段"></p>
+<p>下面只展开其中两块：编译期与取数计划——它们分别决定了”错误什么时候暴露”和”一次判定要打几次上游”。</p>
+<h3 id="3-1-编译期：把错误挡在保存之前"><a href="#3-1-编译期：把错误挡在保存之前" class="headerlink" title="3.1 编译期：把错误挡在保存之前"></a>3.1 编译期：把错误挡在保存之前</h3><p>规则是配置数据，改一条不需要发版。这带来一个直接要求：<strong>错误必须在保存时暴露，而不是在跑批时炸</strong>。</p>
+<p>编译阶段做四件事：</p>
+<ol>
+<li><strong>引用解析</strong>：从 <code>sentence</code> 递归展开 <code>&#123;xxx&#125;</code>，按命名空间解析到 <code>condition</code> &#x2F; <code>formula</code> &#x2F; <code>value</code> &#x2F; <code>property</code>。解析时带调用栈，重复引用即判环：</li>
+</ol>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> Node <span class="title function_">resolve</span><span class="params">(String key, Deque&lt;String&gt; stack)</span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (stack.contains(key)) &#123;</span><br><span class="line">        <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">InvalidRule</span>(<span class="string">&quot;引用形成循环或嵌套过深：&quot;</span> + key);</span><br><span class="line">    &#125;</span><br><span class="line">    stack.push(key);</span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> parse(definition(key));</span><br><span class="line">    &#125; <span class="keyword">finally</span> &#123;</span><br><span class="line">        stack.pop();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<ol start="2">
+<li><p><strong>绑定校验</strong>：每个 <code>property</code> 声明必须给出起点类、关系路径与终点属性；路径 ≤ 4 跳；<code>itemOf</code> 只能引用集合绑定且最多一层；终点类型必须与使用位置匹配。</p>
+</li>
+<li><p><strong>类型与范围校验</strong>：比较两侧同域、算术操作数可数值化、集合算子右值必须是列表、日期单位必须是 <code>DAY/MONTH/YEAR</code>。这些都发生在编译期，运行期只处理”取不到值”。</p>
+</li>
+<li><p><strong>限额</strong>：表达式 ≤ 4096 字符、token ≤ 256、嵌套 ≤ 32、绑定表 ≤ 80 项、单次求值节点 ≤ 512、逐项集合 ≤ 200 行。超出直接拒绝，保证任何一条合法规则都能在可预期的时间内结束。</p>
+</li>
+</ol>
+<p>保存前还有一个校验接口：传入规则中间态 + 三份描述，返回 <code>valid</code> 和各绑定字段的实际类型。前端保存时调一次，比事后看执行错误高效得多。</p>
+<h3 id="3-2-取数计划：把-N×M-次查询压成几次"><a href="#3-2-取数计划：把-N×M-次查询压成几次" class="headerlink" title="3.2 取数计划：把 N×M 次查询压成几次"></a>3.2 取数计划：把 N×M 次查询压成几次</h3><p>判定一条规则需要的字段，往往不在校验对象本身上，而在”对象 → 子表 → 明细”这样的路径末端。朴素做法是每个对象、每条规则各查一次，300 个对象 × 3 条规则就是 900 次上游查询——再快的引擎也扛不住。</p>
+<p>实际做法是<strong>先收集绑定，再合并成取数计划</strong>：</p>
+<ul>
+<li>每个 <code>property</code> 绑定可归纳为 <code>(起点类, 关系路径, 父层级)</code> 三元组；</li>
+<li>同一三元组下所有需要的字段合并为一次查询的选择列；</li>
+<li>查询结果带回根 ID、父行 ID、末级 ID，再按根 ID 分组回填到各对象；</li>
+<li>不同路径之间用固定大小的线程池并行，同一路径内部分页串行。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 同一起点类 + 同一关系路径 + 同一父层级，合并为一次查询</span></span><br><span class="line"><span class="type">GroupKey</span> <span class="variable">key</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">GroupKey</span>(rootClass, path, parentDepth);</span><br><span class="line"><span class="type">Plan</span> <span class="variable">plan</span> <span class="operator">=</span> plans.computeIfAbsent(key, k -&gt; <span class="keyword">new</span> <span class="title class_">Plan</span>());</span><br><span class="line">plan.ids.add(instanceId);</span><br><span class="line">plan.columns.add(propertyCode);</span><br></pre></td></tr></table></figure>
+
+<p>几个工程细节：</p>
+<ul>
+<li>批量用 <code>IN</code> 过滤，默认 100 个 ID 一批；分页默认 200 行；单批关系行数上限 1000，超出报错而不是悄悄截断。</li>
+<li>分组全量传值时（调用方把实例和关系一次性带进来），取数计划为空，上游查询数为 0——这也是上一篇里”900 条判定还能跑进百毫秒级”的前提。</li>
+<li>只传 ID 时，引擎只回查缺失的字段和路径，不整对象重取。</li>
+</ul>
+<p>收益不在”少写了几行代码”，而在<strong>把每请求的上游调用从与对象数成正比，压到与关系路径数成正比</strong>。</p>
+<h2 id="四、覆盖度：怎么证明”能判断”"><a href="#四、覆盖度：怎么证明”能判断”" class="headerlink" title="四、覆盖度：怎么证明”能判断”"></a>四、覆盖度：怎么证明”能判断”</h2><h3 id="4-1-契约先行，而不是实现先行"><a href="#4-1-契约先行，而不是实现先行" class="headerlink" title="4.1 契约先行，而不是实现先行"></a>4.1 契约先行，而不是实现先行</h3><p>规则引擎最容易陷入的循环是：”实现是什么，测试就断言什么”。这样测试永远绿，但它证明的是”没变”，不是”对”。</p>
+<p>我们的做法是先写语义契约：按主题编号，从取数与类型、比较、类型强转、数值、三值逻辑与缺数、日期、集合与聚合、执行层、解释链路、关系取数到上限，每条一句话。契约有机器可读版本，测试用例通过注解引用条款编号。</p>
+<p>再加一道门禁：<strong>每条条款至少被一个测试引用，每个测试必须引用已登记的条款</strong>。条款没测试、测试没条款，构建直接失败。这样”语义覆盖”就不是一句口号，而是一个会拦住合并的检查。</p>
+<h3 id="4-2-与旧实现对账"><a href="#4-2-与旧实现对账" class="headerlink" title="4.2 与旧实现对账"></a>4.2 与旧实现对账</h3><p>换实现最大的风险不是”新实现有 bug”，而是”你根本不知道哪里变了”。所以同一批用例要在新旧两端各跑一遍，逐条比对：状态、原因码、缺失事实、描述文本。</p>
+<p>对账的价值在于差异分类，而不是”改到一致”：</p>
+<ul>
+<li>新实现错了 → 修实现；</li>
+<li>旧实现错了 → 改契约，再修两边；</li>
+<li>契约没定义 → 先补契约，再谈实现。</li>
+</ul>
+<p>差异必须登记，不允许静默改断言——否则下一次对账就失去了基线。</p>
+<h3 id="4-3-存量规则的审计"><a href="#4-3-存量规则的审计" class="headerlink" title="4.3 存量规则的审计"></a>4.3 存量规则的审计</h3><p>引擎能跑，和存量规则能跑，是两件事。审计分三层：</p>
+<ol>
+<li><strong>静态结构</strong>：每条规则的引用是否完整、有无环、类型与命名空间是否匹配、描述占位符是否都有变量定义。这一层不需要任何数据，纯结构检查。</li>
+<li><strong>保存前校验</strong>：用校验接口把每条规则重新编译一遍，确认在当前本体结构下仍然合法。</li>
+<li><strong>三态实跑</strong>：用真实数据分别触达”命中 &#x2F; 不命中 &#x2F; 不适用”，校验状态与描述渲染结果。</li>
+</ol>
+<p>第三层最容易被跳过，但它恰恰是最有价值的：静态检查全绿的规则，仍可能在运行时因为”某个分支没有真实数据触达”而藏着问题。</p>
+<h3 id="4-4-一个真实的教训：状态对，不等于解释对"><a href="#4-4-一个真实的教训：状态对，不等于解释对" class="headerlink" title="4.4 一个真实的教训：状态对，不等于解释对"></a>4.4 一个真实的教训：状态对，不等于解释对</h3><p>有一条规则同时约束两件事：金额不超过限额，且项目阶段在允许范围内。判定条件写成一个”复合合规条件”的否定，逻辑上没问题。</p>
+<p>问题出在描述上。命中描述是按”金额超限”的口径汇总的：违规项目数、申报金额合计、超出金额合计。当真实命中原因是”阶段不在允许范围、金额刚好等于限额”时，输出就变成了：</p>
+<blockquote>
+<p>1 个项目申报金额超限……超出金额合计 0。</p>
+</blockquote>
+<p>状态是命中，逻辑也对，但理由自相矛盾。</p>
+<p>这不是求值 bug，是<strong>解释链路没有覆盖命中的多个分支</strong>。修法有两种：把描述指标按分支拆开（阶段不符几个、金额超限几个），或者把复合条件拆成两条规则。</p>
+<p>由此得到一条验证原则：覆盖度验证不能只断言 <code>status</code>，还要断言 <code>description</code> 里的关键字段。<strong>判定正确是底线，理由自洽才是可用。</strong></p>
+<h3 id="4-5-覆盖度的边界"><a href="#4-5-覆盖度的边界" class="headerlink" title="4.5 覆盖度的边界"></a>4.5 覆盖度的边界</h3><p>必须承认引擎证明不了什么：</p>
+<ul>
+<li>引擎能保证：表达式按契约执行、缺数不会被误判成通过、任何合法规则都在限额内终止。</li>
+<li>引擎不能保证：规则本身是否忠实于政策原文——那是业务与法务的确认；数据是否完整——那是数据源的责任。</li>
+</ul>
+<p>所以”覆盖度”要分两层看：<strong>能力覆盖</strong>（算子与语义是否齐备）和<strong>规则覆盖</strong>（每条业务规则是否都有可执行表达 + 自洽解释）。前者靠契约测试，后者靠逐条审计。</p>
+<h2 id="五、几条经验"><a href="#五、几条经验" class="headerlink" title="五、几条经验"></a>五、几条经验</h2><ol>
+<li><strong>选型看表达式复杂度，不看引擎名气。</strong> 叶子表达式占绝对多数时，框架开销就是主项；规则需要互相触发时，RETE 才有意义。</li>
+<li><strong>把”缺数”当一等公民。</strong> 三值逻辑不是学术趣味，它决定了系统在数据不全时是”谨慎”还是”乱下结论”。</li>
+<li><strong>语法可配，语义不可配。</strong> 别名随便加，句式和新算子必须走代码评审。这条线划不清，配置迟早变成一门语言。</li>
+<li><strong>编译期能拒的，不要留到运行期。</strong> 规则是热更新数据，保存时的一次校验，抵得上生产上十次排查。</li>
+<li><strong>优化取数先做计划合并。</strong> 把”每对象一查”变成”每路径一查”，收益通常比换引擎大。</li>
+<li><strong>覆盖度要分两层证明。</strong> 契约测试证明引擎对，规则审计证明规则对，缺一层都不算闭环。</li>
+</ol>
+<p><strong>最后一句。</strong> 上一篇的结论是”运行时决定上限”；这一篇补上前半句：<strong>引擎的自研价值不在写了多少算子，而在把”判不了”和”判错了”严格分开，并且让每条结论都能说清理由。</strong></p>
+
+    </div>
+
+    
+    
+    
+        
+
+<div>
+<ul class="post-copyright">
+  <li class="post-copyright-author">
+    <strong>本文作者： </strong>Zang JinFeng
+  </li>
+  <li class="post-copyright-link">
+    <strong>本文链接：</strong>
+    <a href="https://xssdpgy.github.io/2026/12/18/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%88%E4%BA%8C%EF%BC%89%EF%BC%9A%E8%87%AA%E7%A0%94%E5%86%85%E6%A0%B8%E7%9A%84%E5%8F%96%E8%88%8D%E3%80%81%E7%AE%97%E5%AD%90%E4%B8%8E%E8%A6%86%E7%9B%96%E5%BA%A6%E9%AA%8C%E8%AF%81/" title="Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证">https://xssdpgy.github.io/2026/12/18/Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E/" rel="tag"># 规则引擎</a>
+              <a href="/tags/%E6%9E%B6%E6%9E%84%E9%80%89%E5%9E%8B/" rel="tag"># 架构选型</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/2026/12/10/Java%20%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%9A%E4%BB%8E%E9%80%89%E5%9E%8B%E3%80%81%E5%AE%9E%E7%8E%B0%E5%88%B0%20350%20RPS/" rel="prev" title="Java 做规则引擎：从选型、实现到 350 req/s">
+      <i class="fa fa-chevron-left"></i> Java 做规则引擎：从选型、实现到 350 req/s
+    </a></div>
+      <div class="post-nav-item"></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+    <div class="comments" id="gitalk-container"></div>
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Java-%E5%81%9A%E8%A7%84%E5%88%99%E5%BC%95%E6%93%8E%EF%BC%88%E4%BA%8C%EF%BC%89%EF%BC%9A%E8%87%AA%E7%A0%94%E5%86%85%E6%A0%B8%E7%9A%84%E5%8F%96%E8%88%8D%E3%80%81%E7%AE%97%E5%AD%90%E4%B8%8E%E8%A6%86%E7%9B%96%E5%BA%A6%E9%AA%8C%E8%AF%81"><span class="nav-text">Java 做规则引擎（二）：自研内核的取舍、算子与覆盖度验证</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%8F%96%E8%88%8D%EF%BC%9A%E4%B8%89%E6%9D%A1%E8%B7%AF%E7%BA%BF%EF%BC%8C%E5%8F%AA%E6%9C%89%E4%B8%80%E6%9D%A1%E5%90%88%E9%80%82"><span class="nav-text">一、取舍：三条路线，只有一条合适</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-1-%E5%80%99%E9%80%89%E8%B7%AF%E7%BA%BF"><span class="nav-text">1.1 候选路线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-2-%E7%8E%B0%E6%88%90%E5%BC%95%E6%93%8E%E8%83%BD%E7%BB%99%E4%BB%80%E4%B9%88"><span class="nav-text">1.2 现成引擎能给什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-3-%E8%B7%AF%E7%BA%BF-B-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B9%9F%E4%B8%8D%E8%A1%8C"><span class="nav-text">1.3 路线 B 为什么也不行</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-4-%E8%87%AA%E7%A0%94%E7%9A%84%E7%9C%9F%E5%AE%9E%E7%90%86%E7%94%B1"><span class="nav-text">1.4 自研的真实理由</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-5-%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E8%AF%A5%E5%8F%8D%E8%BF%87%E6%9D%A5%E9%80%89"><span class="nav-text">1.5 什么时候该反过来选</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%AE%97%E5%AD%90%EF%BC%9A%E6%8A%8A%E4%B8%9A%E5%8A%A1%E8%AF%AD%E8%A8%80%E5%8E%8B%E6%88%90%E6%9C%89%E9%99%90%E5%8E%9F%E8%AF%AD"><span class="nav-text">二、算子：把业务语言压成有限原语</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%8E%9F%E8%AF%AD%E5%85%A8%E6%99%AF"><span class="nav-text">2.1 原语全景</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E8%AF%AD%E6%B3%95%E8%AE%BE%E8%AE%A1%E7%9A%84%E4%B8%89%E6%9D%A1%E5%8E%9F%E5%88%99"><span class="nav-text">2.2 语法设计的三条原则</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E4%B8%89%E5%80%BC%EF%BC%9A%E6%9C%AA%E7%9F%A5%E4%B8%8D%E6%98%AF-false"><span class="nav-text">2.3 三值：未知不是 false</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-%E7%B1%BB%E5%9E%8B%E4%B8%8E%E5%8D%95%E4%BD%8D%EF%BC%9A%E5%AE%81%E5%8F%AF%E6%8A%A5%E9%94%99%EF%BC%8C%E4%B8%8D%E8%A6%81%E9%9D%99%E9%BB%98%E8%BD%AC%E6%8D%A2"><span class="nav-text">2.4 类型与单位：宁可报错，不要静默转换</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%B8%A4%E5%9D%97%E5%AE%9E%E7%8E%B0"><span class="nav-text">三、两块实现</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E7%BC%96%E8%AF%91%E6%9C%9F%EF%BC%9A%E6%8A%8A%E9%94%99%E8%AF%AF%E6%8C%A1%E5%9C%A8%E4%BF%9D%E5%AD%98%E4%B9%8B%E5%89%8D"><span class="nav-text">3.1 编译期：把错误挡在保存之前</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E5%8F%96%E6%95%B0%E8%AE%A1%E5%88%92%EF%BC%9A%E6%8A%8A-N%C3%97M-%E6%AC%A1%E6%9F%A5%E8%AF%A2%E5%8E%8B%E6%88%90%E5%87%A0%E6%AC%A1"><span class="nav-text">3.2 取数计划：把 N×M 次查询压成几次</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A6%86%E7%9B%96%E5%BA%A6%EF%BC%9A%E6%80%8E%E4%B9%88%E8%AF%81%E6%98%8E%E2%80%9D%E8%83%BD%E5%88%A4%E6%96%AD%E2%80%9D"><span class="nav-text">四、覆盖度：怎么证明”能判断”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%A5%91%E7%BA%A6%E5%85%88%E8%A1%8C%EF%BC%8C%E8%80%8C%E4%B8%8D%E6%98%AF%E5%AE%9E%E7%8E%B0%E5%85%88%E8%A1%8C"><span class="nav-text">4.1 契约先行，而不是实现先行</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E4%B8%8E%E6%97%A7%E5%AE%9E%E7%8E%B0%E5%AF%B9%E8%B4%A6"><span class="nav-text">4.2 与旧实现对账</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E5%AD%98%E9%87%8F%E8%A7%84%E5%88%99%E7%9A%84%E5%AE%A1%E8%AE%A1"><span class="nav-text">4.3 存量规则的审计</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E4%B8%80%E4%B8%AA%E7%9C%9F%E5%AE%9E%E7%9A%84%E6%95%99%E8%AE%AD%EF%BC%9A%E7%8A%B6%E6%80%81%E5%AF%B9%EF%BC%8C%E4%B8%8D%E7%AD%89%E4%BA%8E%E8%A7%A3%E9%87%8A%E5%AF%B9"><span class="nav-text">4.4 一个真实的教训：状态对，不等于解释对</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-5-%E8%A6%86%E7%9B%96%E5%BA%A6%E7%9A%84%E8%BE%B9%E7%95%8C"><span class="nav-text">4.5 覆盖度的边界</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%87%A0%E6%9D%A1%E7%BB%8F%E9%AA%8C"><span class="nav-text">五、几条经验</span></a></li></ol></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Zang JinFeng"
+      src="/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">Zang JinFeng</p>
+  <div class="site-description" itemprop="description">Stay hungry, Stay foolish.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/archives/">
+        
+          <span class="site-state-item-count">66</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/categories/">
+          
+        <span class="site-state-item-count">8</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/tags/">
+          
+        <span class="site-state-item-count">69</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xssdpgy" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xssdpgy" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml"><i class="fas fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+  <div class="cc-license motion-element" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="/images/cc-by-nc-sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://www.cnblogs.com/zjfjava" title="https:&#x2F;&#x2F;www.cnblogs.com&#x2F;zjfjava" rel="noopener" target="_blank">博客园</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">Zang JinFeng</span>
+</div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/lib/anime.min.js"></script>
+  <script src="/lib/jquery/jquery.min.js"></script>
+  <script src="//cdn.jsdelivr.net/gh/fancyapps/fancybox@3/dist/jquery.fancybox.min.js"></script>
+  <script src="/lib/lozad/lozad.min.js"></script>
+  <script src="/lib/velocity/velocity.min.js"></script>
+  <script src="/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/js/utils.js"></script>
+
+<script src="/js/motion.js"></script>
+
+
+<script src="/js/schemes/pisces.js"></script>
+
+
+<script src="/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
+    mermaid.initialize({
+      startOnLoad    : false,
+      theme          : 'neutral',
+      logLevel       : 3,
+      themeVariables : {
+        fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+        fontSize   : '14px'
+      },
+      flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
+      gantt          : { axisFormat: '%m/%d/%Y' },
+      sequence       : { actorMargin: 50, useMaxWidth: true }
+    });
+    if (typeof mermaid.run === 'function') {
+      mermaid.run({ querySelector: 'pre.mermaid' });
+    } else {
+      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
+    }
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.css">
+
+<script>
+NexT.utils.loadComments(document.querySelector('#gitalk-container'), () => {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', () => {
+    var gitalk = new Gitalk({
+      clientID    : '809f04d91ac7f21908f6',
+      clientSecret: 'e2ff4b3b8b9d23f407d1fccc0274883363dafdce',
+      repo        : 'blog-comments',
+      owner       : 'xssdpgy',
+      admin       : ['xssdpgy'],
+      id          : '9e0ff0736c86b84fac3896a2da366ff1',
+        language: 'zh-CN',
+      distractionFreeMode: true
+    });
+    gitalk.render('gitalk-container');
+  }, window.Gitalk);
+});
+</script>
+
+</body>
+</html>

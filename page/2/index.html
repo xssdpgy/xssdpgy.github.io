@@ -197,6 +197,94 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/03/16/MySQL%EF%BC%88%E4%B8%83%EF%BC%89%E4%B8%BB%E5%A4%87%E4%B8%80%E8%87%B4%E4%B8%8E%E9%AB%98%E5%8F%AF%E7%94%A8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="Zang JinFeng">
+      <meta itemprop="description" content="Stay hungry, Stay foolish.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="雪山上的蒲公英">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/2024/03/16/MySQL%EF%BC%88%E4%B8%83%EF%BC%89%E4%B8%BB%E5%A4%87%E4%B8%80%E8%87%B4%E4%B8%8E%E9%AB%98%E5%8F%AF%E7%94%A8/" class="post-title-link" itemprop="url">MySQL（七）主备一致与高可用</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2024-03-16 21:05:49" itemprop="dateCreated datePublished" datetime="2024-03-16T21:05:49+08:00">2024-03-16</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/categories/%E6%95%B0%E6%8D%AE%E5%BA%93/" itemprop="url" rel="index"><span itemprop="name">数据库</span></a>
+                </span>
+            </span>
+
+          <br>
+            <span class="post-meta-item" title="本文字数">
+              <span class="post-meta-item-icon">
+                <i class="far fa-file-word"></i>
+              </span>
+                <span class="post-meta-item-text">本文字数：</span>
+              <span>6.8k</span>
+            </span>
+            <span class="post-meta-item" title="阅读时长">
+              <span class="post-meta-item-icon">
+                <i class="far fa-clock"></i>
+              </span>
+                <span class="post-meta-item-text">阅读时长 &asymp;</span>
+              <span>6 分钟</span>
+            </span>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>主库写一份数据，备库怎么跟上；主库挂了谁来接；接完以后，读请求打到从库会不会读到旧值。三件事串起来就是高可用。MySQL 的绝大部分高可用方案都长在一主一备这棵树上，树根是 binlog。这篇从 binlog 的内容和同步链路讲起，看主备延迟从哪来、切换时拿可靠性还是可用性换；再看备库怎么并行追日志、GTID 怎么替代位点；最后落到读写分离的过期读和实例健康检测——这两处最容易在表面正常的系统里埋问题。</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2024/03/16/MySQL%EF%BC%88%E4%B8%83%EF%BC%89%E4%B8%BB%E5%A4%87%E4%B8%80%E8%87%B4%E4%B8%8E%E9%AB%98%E5%8F%AF%E7%94%A8/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
     <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2024/02/16/MySQL%EF%BC%88%E5%85%AD%EF%BC%89%E6%8E%92%E5%BA%8F%E3%80%81join%20%E4%B8%8E%E4%B8%B4%E6%97%B6%E8%A1%A8/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -1001,102 +1089,6 @@
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
-    <link itemprop="mainEntityOfPage" href="https://xssdpgy.github.io/2023/10/11/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E4%B8%80%EF%BC%89%E4%BB%8E%E7%A8%8B%E5%BA%8F%E5%91%98%E5%88%B0%E9%A1%B9%E7%9B%AE%E8%B4%9F%E8%B4%A3%E4%BA%BA%E2%80%94%E2%80%94%E8%A7%92%E8%89%B2%E8%BD%AC%E6%8D%A2%E4%B8%8E%E7%9F%A5%E8%AF%86%E6%A1%86%E6%9E%B6/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/images/avatar.gif">
-      <meta itemprop="name" content="Zang JinFeng">
-      <meta itemprop="description" content="Stay hungry, Stay foolish.">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="雪山上的蒲公英">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/2023/10/11/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E4%B8%80%EF%BC%89%E4%BB%8E%E7%A8%8B%E5%BA%8F%E5%91%98%E5%88%B0%E9%A1%B9%E7%9B%AE%E8%B4%9F%E8%B4%A3%E4%BA%BA%E2%80%94%E2%80%94%E8%A7%92%E8%89%B2%E8%BD%AC%E6%8D%A2%E4%B8%8E%E7%9F%A5%E8%AF%86%E6%A1%86%E6%9E%B6/" class="post-title-link" itemprop="url">项目管理（一）从程序员到项目负责人——角色转换与知识框架</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">发表于</span>
-
-              <time title="创建时间：2023-10-11 22:41:05" itemprop="dateCreated datePublished" datetime="2023-10-11T22:41:05+08:00">2023-10-11</time>
-            </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">分类于</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/categories/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86/" itemprop="url" rel="index"><span itemprop="name">项目管理</span></a>
-                </span>
-            </span>
-
-          <br>
-            <span class="post-meta-item" title="本文字数">
-              <span class="post-meta-item-icon">
-                <i class="far fa-file-word"></i>
-              </span>
-                <span class="post-meta-item-text">本文字数：</span>
-              <span>3.2k</span>
-            </span>
-            <span class="post-meta-item" title="阅读时长">
-              <span class="post-meta-item-icon">
-                <i class="far fa-clock"></i>
-              </span>
-                <span class="post-meta-item-text">阅读时长 &asymp;</span>
-              <span>3 分钟</span>
-            </span>
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>技术做得好，就会被推去带项目，这是很多工程师职业路径上的第一个分岔口。推过去之后，日常工作却换了一套逻辑：以前把代码写完就算交付，现在进度、质量、跨部门配合都要你来兜底；以前产出握在自己手里，现在几乎全部依赖别人。这道能力落差，多写几行代码补不上，它首先需要一次角色认知的切换，以及一张能鸟瞰全局的知识地图。</p>
-<p>这一部分要处理的就是这两件事：从「管好自己的事」到「通过别人拿结果」，容易踩哪些坑；以及项目管理这门学科用一套什么框架，把琐碎的协调工作安放到确定的位置上。</p>
-<p>后面三篇按项目实际推进的顺序展开。</p>
-<ul>
-<li>项目管理（一）从程序员到项目负责人——角色转换与知识框架</li>
-<li>项目管理（二）五大过程组——从启动到收尾</li>
-<li>项目管理（三）变更、风险、质量与会议</li>
-<li>项目管理（四）非职权沟通——向上、跨部门与向下</li>
-</ul>
-          <!--noindex-->
-            <div class="post-button">
-              <a class="btn" href="/2023/10/11/%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86%EF%BC%88%E4%B8%80%EF%BC%89%E4%BB%8E%E7%A8%8B%E5%BA%8F%E5%91%98%E5%88%B0%E9%A1%B9%E7%9B%AE%E8%B4%9F%E8%B4%A3%E4%BA%BA%E2%80%94%E2%80%94%E8%A7%92%E8%89%B2%E8%BD%AC%E6%8D%A2%E4%B8%8E%E7%9F%A5%E8%AF%86%E6%A1%86%E6%9E%B6/#more" rel="contents">
-                阅读全文 &raquo;
-              </a>
-            </div>
-          <!--/noindex-->
-        
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -1168,7 +1160,7 @@
       <div class="site-state-item site-state-posts">
           <a href="/archives/">
         
-          <span class="site-state-item-count">65</span>
+          <span class="site-state-item-count">66</span>
           <span class="site-state-item-name">日志</span>
         </a>
       </div>
@@ -1181,7 +1173,7 @@
       <div class="site-state-item site-state-tags">
             <a href="/tags/">
           
-        <span class="site-state-item-count">68</span>
+        <span class="site-state-item-count">69</span>
         <span class="site-state-item-name">标签</span></a>
       </div>
   </nav>
