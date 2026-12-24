@@ -133,17 +133,17 @@
   </li>
         <li class="menu-item menu-item-tags">
 
-    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+    <a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签<span class="badge">69</span></a>
 
   </li>
         <li class="menu-item menu-item-categories">
 
-    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+    <a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类<span class="badge">8</span></a>
 
   </li>
         <li class="menu-item menu-item-archives">
 
-    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+    <a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档<span class="badge">66</span></a>
 
   </li>
       <li class="menu-item menu-item-search">
@@ -447,10 +447,11 @@ sequenceDiagram
 
 
       <footer class="post-footer">
+          
           <div class="post-tags">
-              <a href="/tags/DDD/" rel="tag"># DDD</a>
-              <a href="/tags/%E5%BE%AE%E6%9C%8D%E5%8A%A1/" rel="tag"># 微服务</a>
-              <a href="/tags/%E8%81%9A%E5%90%88/" rel="tag"># 聚合</a>
+              <a class="post-tag-chip" href="/tags/DDD/" rel="tag"><i class="fa fa-tag"></i><span>DDD</span></a>
+              <a class="post-tag-chip" href="/tags/%E5%BE%AE%E6%9C%8D%E5%8A%A1/" rel="tag"><i class="fa fa-tag"></i><span>微服务</span></a>
+              <a class="post-tag-chip" href="/tags/%E8%81%9A%E5%90%88/" rel="tag"><i class="fa fa-tag"></i><span>聚合</span></a>
           </div>
 
         
@@ -666,21 +667,73 @@ if (document.querySelectorAll('pre.mermaid').length) {
   NexT.utils.getScript('/lib/mermaid/mermaid.min.js', () => {
     mermaid.initialize({
       startOnLoad    : false,
-      theme          : 'neutral',
+      theme          : 'base',
       logLevel       : 3,
       themeVariables : {
         fontFamily : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
-        fontSize   : '14px'
+        fontSize   : '14px',
+        // 通用：浅蓝节点 + 蓝色描边
+        primaryColor        : '#e8f1ff',
+        primaryBorderColor  : '#4a7cf7',
+        primaryTextColor    : '#1f2933',
+        secondaryColor      : '#fff2e0',
+        secondaryBorderColor: '#f2994a',
+        secondaryTextColor  : '#1f2933',
+        tertiaryColor       : '#e9f7ef',
+        tertiaryBorderColor : '#4caf7d',
+        tertiaryTextColor   : '#1f2933',
+        mainBkg             : '#e8f1ff',
+        nodeBorder          : '#4a7cf7',
+        textColor           : '#1f2933',
+        lineColor           : '#7b8ba3',
+        clusterBkg          : '#f7f9fc',
+        clusterBorder       : '#cbd5e1',
+        edgeLabelBackground : '#ffffff',
+        // 时序图
+        actorBkg            : '#e8f1ff',
+        actorBorder         : '#4a7cf7',
+        actorTextColor      : '#1f2933',
+        actorLineColor      : '#7b8ba3',
+        signalColor         : '#4b5563',
+        signalTextColor     : '#1f2933',
+        labelBoxBkgColor    : '#fff2e0',
+        labelBoxBorderColor : '#f2994a',
+        labelTextColor      : '#1f2933',
+        loopTextColor       : '#1f2933',
+        noteBkgColor        : '#fff8dc',
+        noteBorderColor     : '#e6c86e',
+        noteTextColor       : '#1f2933',
+        activationBkgColor  : '#ffe3cc',
+        activationBorderColor: '#f2994a',
+        sequenceNumberColor : '#ffffff'
       },
       flowchart      : { curve: 'basis', htmlLabels: true, padding: 12, nodeSpacing: 42, rankSpacing: 48, useMaxWidth: true },
       gantt          : { axisFormat: '%m/%d/%Y' },
       sequence       : { actorMargin: 50, useMaxWidth: true }
     });
-    if (typeof mermaid.run === 'function') {
-      mermaid.run({ querySelector: 'pre.mermaid' });
-    } else {
-      mermaid.init(undefined, document.querySelectorAll('pre.mermaid'));
-    }
+
+    // 子图（subgraph）背景按顺序轮换浅色，区分不同分组
+    const paintClusters = () => {
+      const palette = [
+        ['#eef4ff', '#b9cef8'],
+        ['#fff6ea', '#f0d3ad'],
+        ['#edf9f1', '#bfe3cd'],
+        ['#f4f0ff', '#d3c8f0']
+      ];
+      document.querySelectorAll('pre.mermaid svg .cluster').forEach((cluster, i) => {
+        const rect = cluster.querySelector('rect');
+        if (!rect) return;
+        const [fill, stroke] = palette[i % palette.length];
+        rect.style.fill = fill;
+        rect.style.stroke = stroke;
+      });
+    };
+
+    const done = typeof mermaid.run === 'function'
+      ? mermaid.run({ querySelector: 'pre.mermaid' })
+      : (mermaid.init(undefined, document.querySelectorAll('pre.mermaid')), Promise.resolve());
+
+    Promise.resolve(done).then(paintClusters);
   }, window.mermaid);
 }
 </script>
